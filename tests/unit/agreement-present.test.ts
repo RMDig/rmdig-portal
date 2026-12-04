@@ -41,21 +41,42 @@ describe("present", () => {
   });
 });
 
+// These run against a stubbed pin, not lib/agreement/pinned.ts, so they hold
+// whichever version (or none) the build pins. One stub per test: two for the
+// same module race.
+function pinAs(pin: PinnedAgreement | null) {
+  vi.doMock("@/lib/agreement/pinned", () => ({ PINNED_AGREEMENT: pin }));
+}
+
 describe("presentedAgreement (E2E seam)", () => {
   beforeEach(() => {
     vi.resetModules();
   });
   afterEach(() => {
+    vi.doUnmock("@/lib/agreement/pinned");
     delete process.env.E2E_AGREEMENT_FIXTURE;
     delete process.env.AVSERV_BASE_URL;
   });
 
+  it("presents the pinned version, never the fixture, even with the seam on", async () => {
+    pinAs(PIN);
+    process.env.E2E_AGREEMENT_FIXTURE = "1";
+    process.env.AVSERV_BASE_URL = "mock://localhost";
+    const { presentedAgreement } = await import("@/lib/agreement");
+    const p = presentedAgreement();
+    expect(p?.version).toBe("v1");
+    expect(p?.fixture).toBe(false);
+    expect(p?.contentHash).toBe(sha256Hex(PIN.text));
+  });
+
   it("is null while nothing is pinned and the seam is off", async () => {
+    pinAs(null);
     const { presentedAgreement } = await import("@/lib/agreement");
     expect(presentedAgreement()).toBeNull();
   });
 
   it("serves the labelled fixture only with BOTH the flag and a mock AvServ", async () => {
+    pinAs(null);
     process.env.E2E_AGREEMENT_FIXTURE = "1";
     process.env.AVSERV_BASE_URL = "mock://localhost";
     const { presentedAgreement } = await import("@/lib/agreement");
@@ -65,6 +86,7 @@ describe("presentedAgreement (E2E seam)", () => {
   });
 
   it("ignores the flag against a real AvServ", async () => {
+    pinAs(null);
     process.env.E2E_AGREEMENT_FIXTURE = "1";
     process.env.AVSERV_BASE_URL = "https://avserv-2.rmdig.ai";
     const { presentedAgreement } = await import("@/lib/agreement");

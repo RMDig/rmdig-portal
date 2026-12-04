@@ -15,6 +15,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.doUnmock("@/lib/agreement/pinned");
   delete process.env.E2E_AGREEMENT_FIXTURE;
 });
 
@@ -89,6 +90,8 @@ describe("agreement mock", () => {
 
   it("answers agreement_not_published while nothing is presented", async () => {
     delete process.env.E2E_AGREEMENT_FIXTURE;
+    // Nothing presented means no pin as well, whatever this build pins.
+    vi.doMock("@/lib/agreement/pinned", () => ({ PINNED_AGREEMENT: null }));
     const { acceptAgreement } = await import("@/lib/avserv/agreement");
     // Only the version matters: the mock refuses before reading the rest.
     const body = { version: "v1" } as AcceptBody;
