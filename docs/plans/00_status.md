@@ -148,10 +148,16 @@ approved A2P filing says YES is optional. So they go live in one cutover, not on
 
 - AvServ moves plan 63 to `enforced`.
 - `/sms` changes with the approved filing, because it quotes the filed text word for word (#85, with #82).
-- `/privacy` and `/terms` carry counsel's final text (#79); effective dates set at publish.
+- `/privacy` and `/terms` carry counsel's final text (#79); effective dates set at publish. `/terms`
+  is done on `feat/terms-counsel-final`: counsel's final text, effective 2026-12-08, with each
+  version kept at `/terms/<date>` (the Nov 16 draft at `/terms/2026-11-16`) and hash-pinned by
+  `tests/unit/terms-versions.test.ts`. Counsel can object until 2026-12-11. Counsel's §2 says a
+  contact who opts out "stops receiving your alerts": that stays true only while no contact has
+  an email address, so the contact email field ships with a new dated `/terms`.
 - AvServ and AvApp publish the agreement, then `pnpm agreement:pin v1` within 30 days (plan 31).
-- `/terms` loses "We don't yet notify you when this happens" once a user can get the notice: AvServ on contract
-  rev 13 and AvApp 1.0.0+8 available. Word it for the app alone if AvServ's email isn't live yet.
+- ~~`/terms` loses "We don't yet notify you when this happens" once a user can get the notice~~: done with
+  counsel's final `/terms`; the owner turned on the holder notice (AvServ plan 64) on both nodes and
+  drilled it, 2026-12-04.
 - `/settings/contacts` changes from "moving to require" to "required". Decide then whether to also
   say only accepted contacts get alerts (plan 63 A12).
 
