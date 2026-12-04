@@ -23,7 +23,7 @@ test.describe("AvAI agreement (mock AvServ)", () => {
     await expect(page.getByText("AvAI account", { exact: true })).toBeVisible();
 
     await page.goto("/settings/agreement");
-    await expect(page.getByRole("heading", { name: "AvAI user agreement" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "AvAI user agreement", exact: true })).toBeVisible();
     await expect(page.getByText(/Test fixture for automated tests/)).toHaveCount(PINNED_AGREEMENT ? 0 : 1);
 
     // The mock keeps state for the server's lifetime, so a Playwright retry
