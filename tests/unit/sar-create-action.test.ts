@@ -194,7 +194,19 @@ describe("createSarOrgAction", () => {
     h.inserted = [];
     const fd = validFormData();
     fd.set("orgType", "ski_patrol");
+    fd.set("operatingStatus", "other");
+    fd.set("operatingStatusOther", "Paid patrol employed by the ski area");
     await createSarOrgAction(null, fd);
-    expect(h.inserted[0]).toMatchObject({ orgType: "ski_patrol" });
+    expect(h.inserted[0]).toMatchObject({ orgType: "ski_patrol", operatingStatus: "other" });
+  });
+
+  it("refuses a ski patrol that claims to be county search & rescue, before any upload", async () => {
+    const fd = validFormData();
+    fd.set("orgType", "ski_patrol");
+    fd.set("operatingStatus", "county_sar");
+    const res = await createSarOrgAction(null, fd);
+    expect(res).toMatchObject({ ok: false, fieldErrors: { operatingStatus: [expect.stringMatching(/ski-area patrol/)] } });
+    expect(uploadProofDoc).not.toHaveBeenCalled();
+    expect(h.inserted).toEqual([]);
   });
 });

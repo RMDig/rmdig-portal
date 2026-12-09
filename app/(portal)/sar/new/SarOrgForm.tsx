@@ -16,6 +16,8 @@ import {
   ProofHint,
   SERVICE_AREA_HELP,
 } from "../SarOrgFields";
+import { defaultOperatingStatus, type OrgType } from "@/lib/sar/org-type-status";
+
 import { createSarOrgAction } from "./actions";
 import { submitWithoutReset } from "@/components/forms/submit-without-reset";
 import { AreaEditor } from "../AreaEditor";
@@ -23,14 +25,24 @@ import { ProofDocInput } from "../ProofDocInput";
 
 // [COUNSEL]: team-facing wording (plan 33 §6.9 F3), for counsel's review before
 // the first real team. A change here goes to counsel too.
-export function SarOrgForm({ phoneVerifyEnabled }: { phoneVerifyEnabled: boolean }) {
+export function SarOrgForm({
+  phoneVerifyEnabled,
+  initialOrgType,
+}: {
+  phoneVerifyEnabled: boolean;
+  initialOrgType: OrgType;
+}) {
   const router = useRouter();
   const [state, formAction, pending] = useActionState(createSarOrgAction, null);
   const fieldErrors = state && !state.ok ? state.fieldErrors : undefined;
 
-  const [orgType, setOrgType] = useState("sar_team");
+  const [orgType, setOrgType] = useState<OrgType>(initialOrgType);
   // A rejected submit keeps everything, the chosen file included.
-  const values = EMPTY_ORG_FIELDS;
+  const values = {
+    ...EMPTY_ORG_FIELDS,
+    orgType: initialOrgType,
+    operatingStatus: defaultOperatingStatus(initialOrgType),
+  };
 
   useEffect(() => {
     if (state?.ok) router.push("/sar/pending");

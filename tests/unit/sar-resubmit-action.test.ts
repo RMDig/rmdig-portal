@@ -114,6 +114,12 @@ beforeEach(() => {
 });
 
 describe("updateSarOrgAction", () => {
+  it("refuses switching to a ski patrol while keeping a state search & rescue status", async () => {
+    const res = await updateSarOrgAction(ORG, null, form({ operatingStatus: "state_sar" }));
+    expect(res).toMatchObject({ ok: false, fieldErrors: { operatingStatus: [expect.stringMatching(/ski-area patrol/)] } });
+    expect(h.updates).toEqual([]);
+  });
+
   it("saves the edit, keeps area and proof, logs `resubmitted`, clears the note and emails staff", async () => {
     await expect(updateSarOrgAction(ORG, null, form())).resolves.toEqual({ ok: true });
     expect(h.updates[0]).toMatchObject({ orgType: "ski_patrol", name: "Summit Patrol", reviewNote: null });

@@ -1,4 +1,5 @@
 import { phoneVerificationEnabled } from "@/lib/phone/verify";
+import { orgTypeFromQuery } from "@/lib/sar/org-type-status";
 
 import { SarOrgForm } from "./SarOrgForm";
 
@@ -8,7 +9,14 @@ export const metadata = {
   title: "Register a search & rescue team or ski patrol — rmdig",
 };
 
-export default function SarNewPage() {
+// `?type=ski_patrol` preselects a patrol: the link sent to a resort, so its
+// patrol doesn't register as a SAR team by leaving the default.
+export default async function SarNewPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const initialOrgType = orgTypeFromQuery((await searchParams).type);
   // Auth + MFA are enforced by the (portal) layout; createSarOrgAction re-checks
   // auth and email verification on submit (never trust a layout to gate a write).
   return (
@@ -20,7 +28,7 @@ export default function SarNewPage() {
           We&apos;ll review your application before approving it.
         </p>
       </div>
-      <SarOrgForm phoneVerifyEnabled={phoneVerificationEnabled()} />
+      <SarOrgForm phoneVerifyEnabled={phoneVerificationEnabled()} initialOrgType={initialOrgType} />
     </div>
   );
 }
