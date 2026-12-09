@@ -5,6 +5,14 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PROOF_DOC_LIMIT_LABEL } from "@/lib/blob/proof-limits";
+import {
+  defaultOperatingStatus,
+  isOrgType,
+  OPERATING_STATUSES_BY_ORG_TYPE,
+  operatingStatusFitsOrgType,
+  type OperatingStatus,
+  type OrgType,
+} from "@/lib/sar/org-type-status";
 
 // [COUNSEL]: team-facing wording (plan 33 §6.9 F3), for counsel's review before
 // the first real team. A change here goes to counsel too.
@@ -18,19 +26,23 @@ export const ORG_TYPE_OPTIONS = [
   { value: "ski_patrol", label: "Ski-area patrol" },
 ] as const;
 
-const OPERATING_STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: "county_sar", label: "County search & rescue" },
-  { value: "state_sar", label: "State search & rescue" },
-  { value: "501c3", label: "501(c)(3) nonprofit" },
-  { value: "nonprofit", label: "Other nonprofit" },
-  { value: "volunteer_group", label: "Volunteer group" },
-  { value: "other", label: "Other" },
-];
+// Which of these a type is offered, and in what order, is
+// OPERATING_STATUSES_BY_ORG_TYPE. A patrol employed by its ski area picks
+// "other" and describes itself, so its label says so.
+const OPERATING_STATUS_LABELS: Record<OperatingStatus, string> = {
+  county_sar: "County search & rescue",
+  state_sar: "State search & rescue",
+  "501c3": "501(c)(3) nonprofit",
+  nonprofit: "Other nonprofit",
+  volunteer_group: "Volunteer group",
+  other: "Other",
+};
+const PATROL_OTHER_LABEL = "Employed by the ski area, or other";
 
 export type FieldErrors = Record<string, string[] | undefined> | undefined;
 
 export type OrgFieldValues = {
-  orgType: string;
+  orgType: OrgType;
   name: string;
   description: string;
   operatingStatus: string;
@@ -65,9 +77,19 @@ export function OrgDetailsFields({
 }: {
   initial: OrgFieldValues;
   fieldErrors: FieldErrors;
-  onOrgTypeChange?: (v: string) => void;
+  onOrgTypeChange?: (v: OrgType) => void;
 }) {
+  const [orgType, setOrgType] = useState<OrgType>(initial.orgType);
   const [operatingStatus, setOperatingStatus] = useState(initial.operatingStatus);
+  function changeOrgType(value: string) {
+    if (!isOrgType(value)) return; // only the options below can be chosen
+    setOrgType(value);
+    // Keep the status if it still fits; a patrol can't stay "County search & rescue".
+    setOperatingStatus((current) =>
+      operatingStatusFitsOrgType(value, current) ? current : defaultOperatingStatus(value),
+    );
+    onOrgTypeChange?.(value);
+  }
   return (
     <section className="space-y-4">
       <h2 className="text-lg font-medium">Organization</h2>
@@ -76,8 +98,8 @@ export function OrgDetailsFields({
         <select
           id="orgType"
           name="orgType"
-          defaultValue={initial.orgType}
-          onChange={(e) => onOrgTypeChange?.(e.target.value)}
+          value={orgType}
+          onChange={(e) => changeOrgType(e.target.value)}
           className={selectClass}
         >
           {ORG_TYPE_OPTIONS.map((o) => (
@@ -114,9 +136,9 @@ export function OrgDetailsFields({
           onChange={(e) => setOperatingStatus(e.target.value)}
           className={selectClass}
         >
-          {OPERATING_STATUS_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
+          {OPERATING_STATUSES_BY_ORG_TYPE[orgType].map((value) => (
+            <option key={value} value={value}>
+              {orgType === "ski_patrol" && value === "other" ? PATROL_OTHER_LABEL : OPERATING_STATUS_LABELS[value]}
             </option>
           ))}
         </select>
@@ -129,6 +151,7 @@ export function OrgDetailsFields({
             id="operatingStatusOther"
             name="operatingStatusOther"
             defaultValue={initial.operatingStatusOther}
+            placeholder={orgType === "ski_patrol" ? "e.g. Paid patrol employed by the ski area" : undefined}
             aria-invalid={!!fieldErrors?.operatingStatusOther}
           />
           <FieldError errors={fieldErrors?.operatingStatusOther} />

@@ -32,6 +32,25 @@ async function orgStatusByName(name: string): Promise<string | null> {
 }
 
 test.describe("SAR org creation (mock)", () => {
+  test("?type=ski_patrol preselects a patrol and offers only the statuses that fit it", async ({ page }) => {
+    await signIn(page);
+    await page.goto("/sar/new?type=ski_patrol");
+    const type = page.getByLabel("Type", { exact: true });
+    const status = page.getByLabel("Operating status");
+    await expect(type).toHaveValue("ski_patrol");
+    // A resort-employed patrol picks "other" and describes itself.
+    await expect(status).toHaveValue("other");
+    await expect(page.getByLabel("Describe your organization type")).toBeVisible();
+    await expect(status.locator('option[value="county_sar"]')).toHaveCount(0);
+    await expect(page.getByText(/letter from the ski area/)).toBeVisible();
+
+    // A SAR team's county status doesn't survive a switch to patrol.
+    await type.selectOption("sar_team");
+    await status.selectOption("county_sar");
+    await type.selectOption("ski_patrol");
+    await expect(status).toHaveValue("other");
+  });
+
   test("submits an application, persists it pending, and lands on the pending page", async ({
     page,
   }) => {

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { operatingStatus, orgType } from "../db/schema";
 import { RegionPolygonSchema } from "./geo";
+import { operatingStatusFitsOrgType, type OrgType } from "./org-type-status";
 import { SERVICE_AREA_LABEL_MAX } from "./sync-body";
 
 // Shared validation for the SAR org creation form (/sar/new). The server action
@@ -73,6 +74,12 @@ const editableFields = {
 const otherNeedsDetail = <T extends { operatingStatus: string; operatingStatusOther?: string }>(v: T) =>
   v.operatingStatus !== "other" || !!v.operatingStatusOther;
 
+// A patrol can't claim to be county or state SAR (lib/sar/org-type-status.ts);
+// the form doesn't offer it, and a hand-made request is refused here.
+const statusFitsType = (v: { orgType: OrgType; operatingStatus: string }) =>
+  operatingStatusFitsOrgType(v.orgType, v.operatingStatus);
+const STATUS_TYPE_MISMATCH = { message: "Choose an operating status that fits a ski-area patrol.", path: ["operatingStatus"] };
+
 /** Resubmitting a pending application. The area is optional: absent means
  *  "keep the one on file"; the proof document is optional the same way. */
 export const updateSarOrgSchema = z
@@ -80,7 +87,8 @@ export const updateSarOrgSchema = z
     ...editableFields,
     region: z.preprocess((v) => (v === "" || v === undefined ? undefined : v), regionField.optional()),
   })
-  .refine(otherNeedsDetail, { message: "Describe your organization type.", path: ["operatingStatusOther"] });
+  .refine(otherNeedsDetail, { message: "Describe your organization type.", path: ["operatingStatusOther"] })
+  .refine(statusFitsType, STATUS_TYPE_MISMATCH);
 
 export type UpdateSarOrgInput = z.infer<typeof updateSarOrgSchema>;
 
@@ -113,7 +121,8 @@ export const createSarOrgSchema = z
   .refine((v) => v.operatingStatus !== "other" || !!v.operatingStatusOther, {
     message: "Describe your organization type.",
     path: ["operatingStatusOther"],
-  });
+  })
+  .refine(statusFitsType, STATUS_TYPE_MISMATCH);
 
 export type CreateSarOrgInput = z.infer<typeof createSarOrgSchema>;
 
