@@ -47,6 +47,12 @@ test.describe("SAR org approval (mock)", () => {
       mimeType: "application/pdf",
       buffer: Buffer.from("%PDF-1.4 e2e approve"),
     });
+    // A county SAR team also sends its proof of authority (plan 81 P4).
+    await page.locator('input[name="authorityDoc"]').setInputFiles({
+      name: "resolution.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4 e2e authority"),
+    });
     await page.locator('input[name="tosAccepted"]').check();
     await page.getByRole("button", { name: /submit application/i }).click();
     await page.waitForURL("**/sar/pending");
