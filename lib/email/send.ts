@@ -30,6 +30,7 @@ import ResetPasswordEmail from "./templates/ResetPasswordEmail";
 import RestrictionReviewRequestedEmail from "./templates/RestrictionReviewRequestedEmail";
 import RestrictionReviewUpheldEmail from "./templates/RestrictionReviewUpheldEmail";
 import SarNoAdminStaffEmail, { type SarNoAdminStaffEmailProps } from "./templates/SarNoAdminStaffEmail";
+import LegalHoldsStaffEmail, { type LegalHoldsStaffEmailProps } from "./templates/LegalHoldsStaffEmail";
 import SarApprovalWaitingEmail, { type SarApprovalWaitingEmailProps } from "./templates/SarApprovalWaitingEmail";
 import SarAreaChangedEmail, { type SarAreaChangedEmailProps } from "./templates/SarAreaChangedEmail";
 import SarTeamRecoveryEmail, { type SarTeamRecoveryEmailProps } from "./templates/SarTeamRecoveryEmail";
@@ -215,6 +216,17 @@ export async function sendSarNoAdminStaffEmail(to: string, params: SarNoAdminSta
     to,
     subject: params.teams.length === 1 ? `SAR team with no admin: ${params.teams[0]!.name}` : `${params.teams.length} SAR teams have no admin`,
     html: render(SarNoAdminStaffEmail(params)),
+  });
+}
+
+/** To rmdig admins each Monday while any legal hold is open (lib/sar/legal-holds.ts). */
+export async function sendLegalHoldsStaffEmail(to: string, params: LegalHoldsStaffEmailProps): Promise<void> {
+  await deliver({
+    kind: "legal_holds",
+    label: "legal-holds",
+    to,
+    subject: params.holds.length === 1 ? `Open legal hold: ${params.holds[0]!.orgName}` : `${params.holds.length} legal holds are open`,
+    html: render(LegalHoldsStaffEmail(params)),
   });
 }
 

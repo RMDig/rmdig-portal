@@ -1231,6 +1231,31 @@ SELECT id, name FROM sar_orgs WHERE proof_doc_url LIKE '%.public.blob.vercel-sto
 
 Once that returns nothing you still need, delete the old store.
 
+**Retention (AvServ plan 81 P5).** The daily `sar_proof_retention` job
+([lib/sar/proof-retention.ts](../lib/sar/proof-retention.ts)) deletes both files
+1 year after a rejection, and 3 years after an approved team's Agreement ends,
+which is when staff withdraw it. A suspension doesn't start the clock. The clock
+is the latest `sar_org_status_log` row into the current status. Each deleted
+file gets a `sar_proof_deletions` row (append-only). The org's URLs are cleared
+and `proof_deleted_at` set; the org row and its history stay. An org under an
+open retention hold is skipped ("Legal holds" below).
+
+- **A delete fails:** the job counts it on the org
+  (`proof_delete_failing_since`, `proof_delete_failures`), logs
+  `sar.proof_retention.delete_failed` and retries the next day. After 3 days of
+  failing it pages (`sar.proof_retention.delete_failing`). A legacy public-store
+  file may be out of reach of the store credentials: delete it by hand in the
+  old store, then let the next run clear the row (deleting a file that's already
+  gone succeeds).
+- **`sar.proof_retention.no_clock`:** a rejected or withdrawn org has no
+  status-log row for its status, so its clock can't be placed. Find out why, and
+  decide by hand; the job won't guess.
+- **`sar.proof_retention.record_failed`:** the files went but the database
+  write failed. The next run repeats the (now no-op) delete and writes the
+  record.
+- A document replaced on resubmission isn't tracked, and this job doesn't
+  delete it.
+
 ## Preview deployments
 
 Every PR gets a Vercel preview you can sign in to. Previews hold **no real user
@@ -1391,6 +1416,36 @@ must print `503`.
 
 **Reads:** the switch is read only for portal routes, at most once per 30 s per
 Edge instance, to stay inside the Hobby plan's included reads (100k a month).
+
+## Legal holds
+
+A legal hold keeps a SAR org's data that the portal would otherwise delete
+(AvServ plan 81 D4). Set one only when counsel or a legal request asks for it.
+**rmdig_admin** only: `/admin/sar-legal-holds` ("Legal holds" on `/admin`).
+There are two kinds, set and released on their own:
+
+- **Retention hold:** no scheduled deletion for that org. The proof documents
+  stay past their date (`sar.proof_retention.held`), and the SAR alert
+  retention job leaves its positions, alert copies, acks, test alerts and view
+  logs. The job logs what the holds kept (`sar.retention.held_skipped`).
+- **Erasure hold:** when a user's deletion request reaches the portal's copies,
+  that team's copies are kept, not deleted (`deletion.intake_copies.held`).
+  The completion note says "KEPT under an erasure hold:" with the team and the
+  counts, so the request's record shows what was kept and why. Tell counsel:
+  the user's request was otherwise carried out.
+
+Each hold records its reason, who set it and when. Releasing one needs a reason
+too. A hold is never edited or deleted (the database refuses), and only one of
+each kind can be open per org. After a release, scheduled deletion catches up
+on its next run. An erasure doesn't: while the request is still in the
+confirmed queue, "Check status" on it runs the portal step again and deletes
+what the released hold kept. Once the request is marked completed, the queue
+can't re-run it; delete what was kept by hand (the completion note names the
+team) if counsel says to.
+
+Every Monday the `sar_legal_hold_digest` job emails every rmdig admin the open
+holds, so a forgotten one shows up. It sends nothing when none is open, and
+pages if there's no admin to send to.
 
 ## Announcements
 

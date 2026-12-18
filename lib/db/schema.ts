@@ -486,6 +486,15 @@ export const sarOrgs = pgTable("sar_orgs", {
   // while the org is under review or live (sar_orgs_authority_when_required,
   // lib/sar/authority-doc.ts); optional for every other team.
   authorityDocUrl: text("authority_doc_url"),
+  // Proof-document retention (AvServ plan 81 §3, P5; lib/sar/proof-retention.ts):
+  // both files are deleted from Blob, and their URLs cleared, 1 year after a
+  // rejection and 3 years after an approved team's Agreement ends (withdrawn),
+  // unless a retention hold is open. The row and its history stay.
+  proofDeletedAt: timestamp("proof_deleted_at", { withTimezone: true }),
+  // A Blob delete that failed is retried every day and counted; staff are
+  // paged once it has been failing for 3 days. Cleared when it succeeds.
+  proofDeleteFailingSince: timestamp("proof_delete_failing_since", { withTimezone: true }),
+  proofDeleteFailures: integer("proof_delete_failures").default(0).notNull(),
   status: sarOrgStatus("status").default("pending").notNull(),
   createdByUserId: uuid("created_by_user_id")
     .notNull()
@@ -560,7 +569,10 @@ export const sarOrgs = pgTable("sar_orgs", {
     uniqueIndex("sar_orgs_contact_phone_live_unique")
       .on(t.contactPhone)
       .where(sql`contact_phone IS NOT NULL AND sar_org_holds_phone(status) AND NOT is_drill`),
-    check("sar_orgs_proof_unless_drill", sql`${t.isDrill} OR ${t.proofDocUrl} IS NOT NULL`),
+    // A deleted proof (plan 81 P5) is the only other way to have none.
+    check("sar_orgs_proof_unless_drill", sql`${t.isDrill} OR ${t.proofDocUrl} IS NOT NULL OR ${t.proofDeletedAt} IS NOT NULL`),
+    // Deleted means both files are gone, never one left behind.
+    check("sar_orgs_proof_deleted_whole", sql`${t.proofDeletedAt} IS NULL OR (${t.proofDocUrl} IS NULL AND ${t.authorityDocUrl} IS NULL)`),
     // Mirrors authorityDocRequired (lib/sar/authority-doc.ts). Not required once
     // rejected or withdrawn: such an org receives nothing, and the three test
     // applications rejected in 2026-10 predate the field. No path reopens a
@@ -703,6 +715,65 @@ export interface ActivationChecklistRecord {
 // rows are never updated or deleted. fromStatus is null for the initial submit;
 // note carries the operator's reject reason / change request. actorUserId set
 // null on deletion so history outlives the operator account that made the call.
+// Legal holds (AvServ plan 81 §3, D4; owner 2026-12-18). Staff set a hold on
+// an org, with a reason, and release it the same way. Two kinds, set
+// separately because the law may ask for either:
+//   - retention: no scheduled deletion of anything the portal holds for the
+//     org (proof files, alert copies, positions, acks, test alerts, view logs);
+//   - erasure: a user's deletion request doesn't remove the org's copies of
+//     that user's alerts and approval decisions (lib/deletion/intake-copies.ts).
+// One open hold per org and kind. Rows are never deleted, and only the release
+// is ever written after insert (migration 0049's trigger). Portal records only:
+// whether a hold reaches AvServ's is a question for counsel (D4).
+export const legalHoldKind = pgEnum("legal_hold_kind", ["retention", "erasure"]);
+
+export const sarLegalHolds = pgTable(
+  "sar_legal_holds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => sarOrgs.id, { onDelete: "restrict" }),
+    kind: legalHoldKind("kind").notNull(),
+    reason: text("reason").notNull(),
+    setByUserId: uuid("set_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    setAt: timestamp("set_at", { withTimezone: true }).defaultNow().notNull(),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    releasedByUserId: uuid("released_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    releaseReason: text("release_reason"),
+  },
+  (t) => [
+    uniqueIndex("sar_legal_holds_one_open").on(t.orgId, t.kind).where(sql`released_at IS NULL`),
+    index("sar_legal_holds_org_idx").on(t.orgId),
+    check("sar_legal_holds_reason", sql`length(btrim(${t.reason})) > 0`),
+    check(
+      "sar_legal_holds_release_whole",
+      sql`(${t.releasedAt} IS NULL) = (${t.releaseReason} IS NULL) AND (${t.releaseReason} IS NULL OR length(btrim(${t.releaseReason})) > 0)`,
+    ),
+  ],
+);
+
+// Each proof file the retention job deleted (plan 81 §3: "logged with org,
+// file and reason"). Append-only (migration 0049's trigger).
+export const proofFile = pgEnum("proof_file", ["organization", "authority"]);
+export const proofDeletionReason = pgEnum("proof_deletion_reason", ["rejected", "agreement_ended"]);
+
+export const sarProofDeletions = pgTable(
+  "sar_proof_deletions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => sarOrgs.id, { onDelete: "restrict" }),
+    file: proofFile("file").notNull(),
+    reason: proofDeletionReason("reason").notNull(),
+    // When the rejection or the withdrawal that started the clock happened.
+    clockStartedAt: timestamp("clock_started_at", { withTimezone: true }).notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("sar_proof_deletions_org_idx").on(t.orgId)],
+);
+
 export const sarOrgStatusLog = pgTable("sar_org_status_log", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id")

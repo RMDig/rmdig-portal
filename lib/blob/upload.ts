@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { get, put } from "@vercel/blob";
+import { del, get, put } from "@vercel/blob";
 
 import { env } from "../env";
 import { PROOF_DOC_TYPES, proofDocProblem } from "./proof-limits";
@@ -86,6 +86,25 @@ export async function getProofDoc(url: string): Promise<{
   // 304 only answers a conditional request, which this never sends.
   if (result.statusCode !== 200) throw new Error(`Blob get returned ${result.statusCode} for a proof document`);
   return { stream: result.stream, contentType: result.blob.contentType ?? "application/octet-stream" };
+}
+
+/** Delete a proof document from Blob (the retention job, AvServ plan 81 P5).
+ *  Deleting one that's already gone succeeds, so a retry after a partial run
+ *  is safe. Throws on any failure: the caller counts it, retries the next day
+ *  and pages after 3 days, never skips it. A legacy public-store file (before
+ *  2026-10-03) is in a store these credentials may not reach; its failure
+ *  says so. */
+export async function deleteProofDoc(url: string): Promise<void> {
+  const access = proofDocAccess(url);
+  if (access === "fake") return;
+  try {
+    await del(url, blobCredentials());
+  } catch (err) {
+    if (access === "public") {
+      throw new Error("Couldn't delete a legacy public-store proof document (before 2026-10-03): delete it by hand (runbook)", { cause: err });
+    }
+    throw err;
+  }
 }
 
 /** Which Blob credentials this environment uses. The store id (Vercel OIDC)

@@ -26,9 +26,14 @@ prefix. Sentry runs in the browser for error reporting with
 
 ## What the portal database keeps, and for how long
 
-Two daily jobs delete data on a schedule: SAR alert retention
-([lib/sar/retention.ts](../../lib/sar/retention.ts)) and the cleanup of rows
-past use ([lib/retention/expired-rows.ts](../../lib/retention/expired-rows.ts)).
+Three daily jobs delete data on a schedule: SAR alert retention
+([lib/sar/retention.ts](../../lib/sar/retention.ts)), SAR proof-document
+retention ([lib/sar/proof-retention.ts](../../lib/sar/proof-retention.ts)) and
+the cleanup of rows past use ([lib/retention/expired-rows.ts](../../lib/retention/expired-rows.ts)).
+A legal hold on a SAR organisation (AvServ plan 81 D4) pauses deletion of
+that organisation's data: a retention hold stops both SAR retention jobs for
+it, and an erasure hold keeps its copies of a user's data when that user's
+deletion request is carried out (the completion note names what was kept).
 Everything else is kept while the account or organisation exists and is
 removed by the CPA deletion process ([runbook](../runbook.md) "Data-deletion requests", 45
 days from confirmation). Deleting a user row cascades to their sessions,
@@ -45,8 +50,9 @@ sign-in accounts, MFA rows, passkeys, memberships, tokens and security events.
 | Rate-limit counters | Hashed key (email, IP or phone hashed), attempt count, window start | Reset each window (at most 24 hours); deleted 7 days after the window started |
 | Deletion requests | Email, hashed token, requested / confirmed / completed times, operator's completion note | Confirmed requests: kept as the record that the request was handled. Unconfirmed: deleted 7 days after the link expires. |
 | SAR organisations | Team details, contact name, email, verified phone; status history; service-area history (each change, who made it, old and new area); the terms the team publishes for AvAI users who add it; whether it is an RMDig drill team (plan 37) | Kept as evidence once the team has history; never deleted (runbook "Removing a SAR org") |
-| SAR proof-of-status documents | The file an applicant uploads (PDF, PNG or JPG; with the proof of authority, up to 4 MB together): a county registration, 501(c)(3) letter or ski-area letter, which may show people's names or IDs. Held in a private Vercel Blob store, not the database; staff open it through a route that logs each view | No deletion job. Kept indefinitely, including a document replaced on resubmission and documents of rejected or withdrawn teams. Files from before 2026-10-03 are in the old public store |
-| SAR proof-of-authority documents | A second upload (AvServ plan 81 D3): a county or state SAR team's governing-body resolution or sheriff's or official's letter, or a ski patrol's consent letter from its ski area; optional for other teams. May show officials' names and signatures. Same private store and staff-only, logged route (`?doc=authority`) | No deletion job yet: kept like the proof of status until plan 81 P5's retention job (1 year after a rejection; 3 years after an approved team's Agreement ends) |
+| SAR proof-of-status documents | The file an applicant uploads (PDF, PNG or JPG; with the proof of authority, up to 4 MB together): a county registration, 501(c)(3) letter or ski-area letter, which may show people's names or IDs. Held in a private Vercel Blob store, not the database; staff open it through a route that logs each view | Deleted from Blob 1 year after a rejection, and 3 years after an approved team's Agreement ends (when it is withdrawn), unless a retention hold is open; a record of each deleted file (which file, why, when its clock started, when) is kept. A document replaced on resubmission isn't deleted by this job. Files from before 2026-10-03 are in the old public store, deleted by hand if the job can't |
+| SAR proof-of-authority documents | A second upload (AvServ plan 81 D3): a county or state SAR team's governing-body resolution or sheriff's or official's letter, or a ski patrol's consent letter from its ski area; optional for other teams. May show officials' names and signatures. Same private store and staff-only, logged route (`?doc=authority`) | As the proof of status: both files go together |
+| SAR legal holds | Which organisation, which kind (retention or erasure), the reason staff gave, who set and released it and when, and the release reason | Never deleted: the record of why data was kept |
 | SAR status decisions | Each decision on a team (submitted, approved, rejected, changes requested, suspended, leaving, withdrawn, re-verified), who made it, and the staff note. A patrol's approval note records the call to the ski area: who staff spoke to and the number used | Kept as evidence with the team; never deleted |
 | SAR memberships, staff roles | Who belongs to which team or role, history logs. The membership log keeps a copy of each member's email | Until removed; logs, with the copied email, are kept as evidence after the member's account is deleted |
 | SAR sync state | Per team and AvServ node: the last revision sent, the outcome, the error code, and when | Until the team row is deleted, which in practice is never |

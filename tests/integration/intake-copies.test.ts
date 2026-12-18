@@ -86,6 +86,7 @@ describe("deleteIntakeCopies (real schema)", () => {
       acksDeleted: 1,
       decisionsDeleted: 3,
       unavailable: [],
+      held: [],
     });
     expect((await sql`SELECT message_id FROM sar_intake_messages`).map((r) => r.message_id)).toEqual(["m4"]);
     expect((await sql`SELECT alert_id FROM sar_alert_acks`).map((r) => r.alert_id)).toEqual([`sub-2:${teamA}`]);
@@ -97,5 +98,29 @@ describe("deleteIntakeCopies (real schema)", () => {
     expect(await lib.deleteIntakeCopies(randomUUID(), "req-1")).toMatchObject({ status: "complete", messagesDeleted: 0, acksDeleted: 0, decisionsDeleted: 0 });
     h.items = [];
     expect(await lib.deleteIntakeCopies(randomUUID(), "req-2")).toMatchObject({ status: "complete", alerts: 0, messagesDeleted: 0 });
+  });
+
+  it("keeps a team's copies while it's under an erasure hold, and deletes them once released", async () => {
+    await msg("m5", teamA, `sub-5:${teamA}`);
+    await msg("m6", teamB, `sub-5:${teamB}`);
+    await sql`INSERT INTO sar_approval_decisions (org_id, acceptance_id, state, idempotency_key) VALUES (${teamB}, 'acc-5', 'approved', ${randomUUID()})`;
+    // A retention hold doesn't keep erasure copies; only the erasure kind does.
+    await sql`INSERT INTO sar_legal_holds (org_id, kind, reason) VALUES (${teamA}, 'retention', 'litigation'), (${teamB}, 'erasure', 'subpoena')`;
+    h.items = [dispatch(teamA, "sub-5"), dispatch(teamB, "sub-5"), dispatch(teamB, "acc-5", "approval_request")];
+
+    expect(await lib.deleteIntakeCopies(randomUUID(), "req-5")).toEqual({
+      status: "complete",
+      alerts: 1,
+      messagesDeleted: 1,
+      acksDeleted: 0,
+      decisionsDeleted: 0,
+      unavailable: [],
+      held: [{ orgId: teamB, name: "B", alerts: 1, acceptances: 1 }],
+    });
+    expect((await sql`SELECT message_id FROM sar_intake_messages ORDER BY message_id`).map((r) => r.message_id)).toEqual(["m4", "m6"]);
+
+    await sql`UPDATE sar_legal_holds SET released_at = now(), release_reason = 'matter closed' WHERE org_id = ${teamB}`;
+    expect(await lib.deleteIntakeCopies(randomUUID(), "req-5")).toMatchObject({ messagesDeleted: 1, decisionsDeleted: 1, held: [] });
+    expect((await sql`SELECT message_id FROM sar_intake_messages`).map((r) => r.message_id)).toEqual(["m4"]);
   });
 });

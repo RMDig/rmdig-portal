@@ -9,6 +9,7 @@ import CollectionSignupEmail from "@/lib/email/templates/CollectionSignupEmail";
 import AdCreativeDecisionEmail from "@/lib/email/templates/AdCreativeDecisionEmail";
 import DataDeletionAdminEmail from "@/lib/email/templates/DataDeletionAdminEmail";
 import DeletionClockEmail from "@/lib/email/templates/DeletionClockEmail";
+import LegalHoldsStaffEmail from "@/lib/email/templates/LegalHoldsStaffEmail";
 import SarNoAdminStaffEmail from "@/lib/email/templates/SarNoAdminStaffEmail";
 import SarAreaChangedEmail from "@/lib/email/templates/SarAreaChangedEmail";
 import SarOrgDecisionEmail from "@/lib/email/templates/SarOrgDecisionEmail";
@@ -261,5 +262,22 @@ describe("email templates render to HTML", () => {
     expect(html).toMatch(/responder/i);
     expect(html).toMatch(/expires in/i);
     expect(html).toMatch(/days/i);
+  });
+
+  it("LegalHoldsStaffEmail lists each open hold with its reason and links to the page", async () => {
+    const html = await render(
+      LegalHoldsStaffEmail({
+        holds: [
+          { orgName: "Summit SAR", kind: "Erasure hold", reason: "Subpoena 26-114", setAt: "Dec 1, 2026", setBy: "staff@rmdig.ai" },
+          { orgName: "Ridge <Patrol>", kind: "Retention hold", reason: "Preservation letter", setAt: "Dec 2, 2026", setBy: null },
+        ],
+        pageUrl: "https://rmdig.ai/admin/sar-legal-holds",
+      }),
+    );
+    expect(html).toContain("2 legal holds are open");
+    expect(html).toContain("Subpoena 26-114");
+    expect(html).toContain("by staff@rmdig.ai");
+    expect(html).toContain("Ridge &lt;Patrol&gt;");
+    expect(html).toContain("https://rmdig.ai/admin/sar-legal-holds");
   });
 });
