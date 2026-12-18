@@ -63,13 +63,32 @@ describe("copyKeysFromShareLog", () => {
 
 describe("intakeCopiesNoteText", () => {
   it("says what went, and what's left when a node didn't answer", () => {
-    expect(intakeCopiesNoteText({ status: "complete", alerts: 0, messagesDeleted: 0, acksDeleted: 0, decisionsDeleted: 0, unavailable: [] })).toBe(
+    expect(intakeCopiesNoteText({ status: "complete", alerts: 0, messagesDeleted: 0, acksDeleted: 0, decisionsDeleted: 0, unavailable: [], held: [] })).toBe(
       "Portal: deleted 0 intake messages and 0 acks for 0 alerts, and 0 approval decisions (share log read from every node).",
     );
     expect(
-      intakeCopiesNoteText({ status: "incomplete", alerts: 2, messagesDeleted: 5, acksDeleted: 1, decisionsDeleted: 1, unavailable: [{ node: "avserv-3", code: "unreachable" }] }),
+      intakeCopiesNoteText({ status: "incomplete", alerts: 2, messagesDeleted: 5, acksDeleted: 1, decisionsDeleted: 1, unavailable: [{ node: "avserv-3", code: "unreachable" }], held: [] }),
     ).toBe(
       "Portal: deleted 5 intake messages and 1 ack for 2 alerts, and 1 approval decision, but avserv-3 (unreachable) didn't answer: re-check the status to finish.",
+    );
+  });
+
+  it("names each team whose copies an erasure hold kept", () => {
+    expect(
+      intakeCopiesNoteText({
+        status: "complete",
+        alerts: 1,
+        messagesDeleted: 2,
+        acksDeleted: 1,
+        decisionsDeleted: 0,
+        unavailable: [],
+        held: [
+          { orgId: "o1", name: "Summit SAR", alerts: 3, acceptances: 1 },
+          { orgId: "o2", name: "Ridge Patrol", alerts: 1, acceptances: 0 },
+        ],
+      }),
+    ).toBe(
+      "Portal: deleted 2 intake messages and 1 ack for 1 alert, and 0 approval decisions (share log read from every node). KEPT under an erasure hold: Summit SAR (3 alerts, 1 approval request), Ridge Patrol (1 alert, 0 approval requests).",
     );
   });
 });

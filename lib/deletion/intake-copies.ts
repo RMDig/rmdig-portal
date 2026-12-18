@@ -1,10 +1,10 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 
 import { readShareLog, type ShareLogResult } from "../avserv/share-log";
 import { avservNodes } from "../avserv/sar-teams";
 import { db } from "../db";
-import { sarAlertAcks, sarApprovalDecisions, sarIntakeMessages } from "../db/schema";
+import { sarAlertAcks, sarApprovalDecisions, sarIntakeMessages, sarLegalHolds, sarOrgs } from "../db/schema";
 import { logger } from "../logger";
 
 // An erasure reaches the portal's copies of the account's data (plan 33
@@ -25,6 +25,10 @@ import { logger } from "../logger";
 //
 // Drill dispatches count too: a drill team's copy still carries a real
 // login's name. Feed and area-map reads leave no copy here.
+//
+// A team under an erasure hold (sar_legal_holds, AvServ plan 81 D4) keeps its
+// copies: they're left, counted, and named in the completion note, so the
+// record of the request says what was kept and why.
 
 export interface AlertKey {
   orgId: string;
@@ -81,6 +85,8 @@ export type IntakeCopiesResult =
       acksDeleted: number;
       decisionsDeleted: number;
       unavailable: Array<{ node: string; code: string }>;
+      /** Teams under an erasure hold whose copies were kept. */
+      held: Array<{ orgId: string; name: string; alerts: number; acceptances: number }>;
     }
   | { status: "error"; error: string };
 
@@ -94,11 +100,32 @@ export async function deleteIntakeCopies(accountId: string, requestId: string): 
     logger.error({ event: "deletion.intake_copies.no_avserv_nodes", requestId });
     return { status: "error", error: "No AvAI servers are configured, so the portal's copies can't be found." };
   }
-  const { alerts, acceptances, unavailable } = copyKeysFromShareLog(await Promise.all(nodes.map((n) => readShareLog(n, accountId))));
+  const found = copyKeysFromShareLog(await Promise.all(nodes.map((n) => readShareLog(n, accountId))));
+  const { unavailable } = found;
   for (const u of unavailable) logger.error({ event: "deletion.intake_copies.node_failed", requestId, node: u.node, code: u.code });
   if (unavailable.length === nodes.length) {
     return { status: "error", error: "No AvAI server answered for the share log, so the portal's copies weren't found. Re-check the status to try again." };
   }
+
+  // Teams under an erasure hold keep their copies.
+  const teamIds = [...new Set([...found.alerts, ...found.acceptances].map((k) => k.orgId))];
+  const heldTeams = teamIds.length
+    ? await db
+        .select({ orgId: sarLegalHolds.orgId, name: sarOrgs.name })
+        .from(sarLegalHolds)
+        .innerJoin(sarOrgs, eq(sarOrgs.id, sarLegalHolds.orgId))
+        .where(and(inArray(sarLegalHolds.orgId, teamIds), eq(sarLegalHolds.kind, "erasure"), isNull(sarLegalHolds.releasedAt)))
+    : [];
+  const heldIds = new Set(heldTeams.map((t) => t.orgId));
+  const alerts = found.alerts.filter((k) => !heldIds.has(k.orgId));
+  const acceptances = found.acceptances.filter((k) => !heldIds.has(k.orgId));
+  const held = heldTeams.map((t) => ({
+    orgId: t.orgId,
+    name: t.name,
+    alerts: found.alerts.filter((k) => k.orgId === t.orgId).length,
+    acceptances: found.acceptances.filter((k) => k.orgId === t.orgId).length,
+  }));
+  for (const h of held) logger.warn({ event: "deletion.intake_copies.held", requestId, orgId: h.orgId, alerts: h.alerts, acceptances: h.acceptances });
 
   // Each OR list is narrowed by team first, so it only filters a few rows.
   const match = <K extends { orgId: string }>(keys: K[], orgId: PgColumn, id: PgColumn, idOf: (k: K) => string) =>
@@ -129,8 +156,8 @@ export async function deleteIntakeCopies(accountId: string, requestId: string): 
     return { messagesDeleted, acksDeleted, decisionsDeleted };
   });
   const status = unavailable.length ? "incomplete" : "complete";
-  logger.info({ event: "deletion.intake_copies.deleted", requestId, status, alerts: alerts.length, messagesDeleted, acksDeleted, decisionsDeleted });
-  return { status, alerts: alerts.length, messagesDeleted, acksDeleted, decisionsDeleted, unavailable };
+  logger.info({ event: "deletion.intake_copies.deleted", requestId, status, alerts: alerts.length, messagesDeleted, acksDeleted, decisionsDeleted, held: held.length });
+  return { status, alerts: alerts.length, messagesDeleted, acksDeleted, decisionsDeleted, unavailable, held };
 }
 
 const n = (count: number, what: string) => `${count} ${what}${count === 1 ? "" : "s"}`;
@@ -139,7 +166,10 @@ const n = (count: number, what: string) => `${count} ${what}${count === 1 ? "" :
 export function intakeCopiesNoteText(r: IntakeCopiesResult): string {
   if (r.status === "error") return `Portal: alert copies NOT deleted (${r.error})`;
   const what = `deleted ${n(r.messagesDeleted, "intake message")} and ${n(r.acksDeleted, "ack")} for ${n(r.alerts, "alert")}, and ${n(r.decisionsDeleted, "approval decision")}`;
+  const kept = r.held.length
+    ? ` KEPT under an erasure hold: ${r.held.map((h) => `${h.name} (${n(h.alerts, "alert")}, ${n(h.acceptances, "approval request")})`).join(", ")}.`
+    : "";
   return r.status === "complete"
-    ? `Portal: ${what} (share log read from every node).`
-    : `Portal: ${what}, but ${r.unavailable.map((u) => `${u.node} (${u.code})`).join(", ")} didn't answer: re-check the status to finish.`;
+    ? `Portal: ${what} (share log read from every node).${kept}`
+    : `Portal: ${what}, but ${r.unavailable.map((u) => `${u.node} (${u.code})`).join(", ")} didn't answer: re-check the status to finish.${kept}`;
 }

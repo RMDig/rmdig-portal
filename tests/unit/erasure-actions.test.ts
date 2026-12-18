@@ -85,7 +85,7 @@ beforeEach(() => {
   Object.assign(h, { actor: { ok: true, userId: "staff-1" }, admin: true, mfa: true, recent: true, available: true, allowed: true });
   h.request = [{ email: "a@example.com", confirmedAt: CONFIRMED }];
   h.preview.mockResolvedValue([ready("avserv-2"), ready("avserv-3")]);
-  h.copies.mockResolvedValue({ status: "complete", alerts: 1, messagesDeleted: 3, acksDeleted: 1, decisionsDeleted: 2, unavailable: [] });
+  h.copies.mockResolvedValue({ status: "complete", alerts: 1, messagesDeleted: 3, acksDeleted: 1, decisionsDeleted: 2, unavailable: [], held: [] });
   h.erase.mockResolvedValue({ node: "avserv-2", ok: true, value: record("avserv-2") });
   h.status.mockResolvedValue([
     { node: "avserv-2", ok: true, value: { ...record("avserv-2"), alreadyErased: true } },

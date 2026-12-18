@@ -195,6 +195,23 @@ export default async function AdminPage() {
       {isAdmin ? (
         <Card>
           <CardHeader>
+            <CardTitle>Legal holds</CardTitle>
+            <CardDescription>
+              Stop scheduled deletion of a team&apos;s records, or keep its copies when users ask
+              for deletion, while counsel or a legal request requires it.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild>
+              <Link href="/admin/sar-legal-holds">Manage legal holds</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {isAdmin ? (
+        <Card>
+          <CardHeader>
             <CardTitle>Deletion requests</CardTitle>
             <CardDescription>
               Confirmed data-deletion requests with their 45-day deadlines, and which search &amp;
