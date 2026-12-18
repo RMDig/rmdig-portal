@@ -210,9 +210,15 @@ resubmitted application emails every SAR approver with a link to its row.
    4. **Terms and area:** published terms, which you confirm carry counsel's
       floor clauses; and, if the area is over the large-area threshold, that
       you've checked it with the team.
+   5. **Participation Agreement:** an admin of the team accepted the current
+      version on the team's Agreement page (`/sar/<orgId>/agreement`; see
+      "Participation Agreement" below). Until counsel's text is published
+      (plan 81 P7) this item fails for every team, so no real team can be
+      approved.
 
    Every answer and check is recorded with the approval
-   (`sar_org_status_log.checklist`). During the beta (3–5 teams) one reviewer
+   (`sar_org_status_log.checklist`, version 3 since item 5; older approvals
+   are version 2). During the beta (3–5 teams) one reviewer
    approves, recorded "beta, single review". Before general release a second,
    independent reviewer is required and re-reviews each beta team.
 6. Choose one:
@@ -1416,6 +1422,34 @@ must print `503`.
 
 **Reads:** the switch is read only for portal routes, at most once per 30 s per
 Edge instance, to stay inside the Hobby plan's included reads (100k a month).
+
+## Participation Agreement
+
+A team accepts the SAR Team Participation Agreement in the portal (AvServ plan
+81 §4) before staff approve it. The text lives in the repo
+([lib/sar/participation-agreement/published.ts](../lib/sar/participation-agreement/published.ts)),
+`null` until counsel's text lands (plan 81 P7).
+
+- **Accepting:** an admin of the team, signed in within the last 10 minutes,
+  opens **Agreement** on the team's pages. They read the text with Schedule A
+  filled in from the team's details as they stand, type their name and title,
+  and tick the box. The portal records the version, Schedule A as shown and the
+  sha256 of the whole text shown, in `sar_agreement_acceptances` (append-only).
+  If the text or the team's details changed after the page was shown, the
+  acceptance is refused and the page shows the new text.
+- **Later changes to the team's details** (approval mode, limit, alert kinds,
+  mailbox) don't need a new acceptance (owner, 2026-12-18): the acceptance
+  keeps Schedule A as it was.
+- **Approve** (checklist item 5) needs an acceptance of the current version.
+  **Reactivate** puts a suspended team back under review, so it goes live again
+  only through Approve. **Drill teams** aren't gated: "Activate drill team"
+  doesn't check it, though a drill admin can accept to try the page.
+- **A new version:** raise `version` in `published.ts` with counsel's new text.
+  Every admin of a team taking part (approved, leaving or suspended) then sees
+  a notice on the team's pages, and the daily `sar_agreement_check` job pages
+  staff (`sar.agreement.not_reaccepted`) with each team that hasn't accepted
+  it. Nothing else changes: what happens to a team that doesn't accept is
+  counsel's question.
 
 ## Legal holds
 

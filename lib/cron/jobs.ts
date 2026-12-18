@@ -12,6 +12,7 @@ export type CronJob =
   | "sar_retention"
   | "sar_proof_retention"
   | "sar_legal_hold_digest"
+  | "sar_agreement_check"
   | "avserv_checks"
   | "sar_alert_notify"
   | "sar_node_check"
@@ -30,6 +31,9 @@ export const CRON_JOBS: Record<CronJob, { path: string; schedule: string; monito
   sar_proof_retention: { path: "/api/cron/sar-proof-retention", schedule: "45 9 * * *", monitorSlug: "portal-sar-proof-retention" },
   // Runs daily, emails rmdig admins the open legal holds on Mondays (lib/sar/legal-holds.ts).
   sar_legal_hold_digest: { path: "/api/cron/sar-legal-hold-digest", schedule: "15 16 * * *", monitorSlug: "portal-sar-legal-hold-digest" },
+  // Pages staff for teams that haven't accepted the current Participation
+  // Agreement (lib/sar/participation-agreement/reacceptance.ts).
+  sar_agreement_check: { path: "/api/cron/sar-agreement-check", schedule: "30 15 * * *", monitorSlug: "portal-sar-agreement-check" },
   avserv_checks: { path: "/api/cron/avserv-checks", schedule: "0 14 * * *", monitorSlug: "portal-avserv-checks" },
   // The backstop for SAR team emails the other node's copy didn't retry
   // (lib/sar/alert-notify.ts). Every minute; each email waits longer between

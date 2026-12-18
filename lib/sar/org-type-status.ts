@@ -18,6 +18,19 @@ export const OPERATING_STATUSES_BY_ORG_TYPE: Record<OrgType, readonly OperatingS
   ski_patrol: ["other", "501c3", "nonprofit", "volunteer_group"],
 };
 
+/** How each operating status reads on the form, in the approvals queue and in
+ *  the Participation Agreement's Schedule A. */
+export const OPERATING_STATUS_LABEL: Record<OperatingStatus, string> = {
+  county_sar: "County search & rescue",
+  state_sar: "State search & rescue",
+  "501c3": "501(c)(3) nonprofit",
+  nonprofit: "Other nonprofit",
+  volunteer_group: "Volunteer group",
+  other: "Other",
+};
+
+export const ORG_TYPE_LABEL: Record<OrgType, string> = { sar_team: "Search and rescue team", ski_patrol: "Ski patrol" };
+
 export function operatingStatusFitsOrgType(orgType: OrgType, operatingStatus: string): boolean {
   return (OPERATING_STATUSES_BY_ORG_TYPE[orgType] as readonly string[]).includes(operatingStatus);
 }

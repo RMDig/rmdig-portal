@@ -8,6 +8,8 @@ import { sarOrgs, sarOrgSync } from "@/lib/db/schema";
 import { teamTabs } from "@/lib/nav/sections";
 import { TEAM_ROLE_PHRASE } from "@/lib/labels";
 import { teamHasAdmin } from "@/lib/sar/no-admin";
+import { agreementFacts } from "@/lib/sar/participation-agreement";
+import { isPastTeam } from "@/lib/sar/team-status";
 import { REMEDY_COPY, shouldShow, waitingText } from "@/lib/sar/recovery-rules";
 import type { Remedy } from "@/lib/avserv/sar-teams";
 
@@ -32,6 +34,11 @@ export default async function TeamLayout({ children, params }: { children: React
       : (await db.select({ node: sarOrgSync.node, remedy: sarOrgSync.remedy, waiting: sarOrgSync.waitingAlerts }).from(sarOrgSync).where(eq(sarOrgSync.orgId, orgId)))
           .map((r) => ({ ...r, remedy: r.remedy as Remedy | null }))
           .filter((r): r is { node: string; remedy: Remedy; waiting: number | null } => r.remedy !== null && shouldShow(org.status, r.remedy));
+
+  // An admin of a team under review or taking part is asked to accept the
+  // current Participation Agreement until it has (AvServ plan 81 §4).
+  const agreement = role === "admin" && !isPastTeam(org.status) ? (await agreementFacts([orgId])).get(orgId)! : null;
+  const agreementDue = agreement !== null && agreement.currentVersion !== null && agreement.accepted?.version !== agreement.currentVersion;
 
   return (
     <div className="space-y-6">
@@ -64,6 +71,16 @@ export default async function TeamLayout({ children, params }: { children: React
             ))}
           </ul>
         </div>
+      ) : null}
+      {agreementDue ? (
+        <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">
+          {agreement?.accepted
+            ? `A new version of the Participation Agreement is in effect, and your team hasn't accepted it yet. `
+            : `Your team hasn't accepted the Participation Agreement yet, and rmdig can't approve it until it has. `}
+          <a href={`/sar/${orgId}/agreement`} className="font-medium underline">
+            Read and accept it
+          </a>
+        </p>
       ) : null}
       {noAdmin ? (
         <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">

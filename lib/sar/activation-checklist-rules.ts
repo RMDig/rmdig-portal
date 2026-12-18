@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { ActivationChecklistRecord } from "../db/schema";
+import { judgeAgreement } from "./participation-agreement/compose";
 import { judgeTestAlert } from "./test-alert-rules";
 
 // The activation checklist's rules for a real team, pure so the approvals
@@ -15,7 +16,9 @@ import { judgeTestAlert } from "./test-alert-rules";
 //      (lib/sar/test-alert-rules.ts): sent from this page, proved by the team
 //      on its Alerts page;
 //   4. published terms carrying counsel's floor clauses, and an area with no
-//      unresolved large-area warning.
+//      unresolved large-area warning;
+//   5. the team's acceptance of the current Participation Agreement (AvServ
+//      plan 81 §4, D5; lib/sar/participation-agreement).
 // The beta (3–5 teams) takes one reviewer, recorded "beta_single"; a second,
 // independent reviewer is required before general release.
 
@@ -74,6 +77,7 @@ export function judgeChecklist(facts: ActivationFacts, answers: ActivationAnswer
         ? termsProblems.join("; ")
         : `Terms version ${facts.publishedTermsVersion}; area ${facts.areaKm2 === null ? "unknown" : `${thousands(Math.round(facts.areaKm2))} km²`}`,
     },
+    { id: "agreement", ...judgeAgreement(facts.agreement) },
   ];
 }
 
@@ -87,7 +91,7 @@ export function checklistReady(items: ChecklistItem[]): boolean {
 }
 
 export function checklistRecord(facts: ActivationFacts, answers: ActivationAnswers, items: ChecklistItem[]): ActivationChecklistRecord {
-  return { version: 2, reviewMode: REVIEW_MODE, items, answers, facts };
+  return { version: 3, reviewMode: REVIEW_MODE, items, answers, facts };
 }
 
 export const CHECKLIST_LABEL: Record<ChecklistItem["id"], string> = {
@@ -95,4 +99,5 @@ export const CHECKLIST_LABEL: Record<ChecklistItem["id"], string> = {
   channels: "2. Portal channel (2+ members, one an admin) and a confirmed on-call email",
   test_alert: "3. Test alert received on both paths from every node",
   terms_area: "4. Terms carry counsel's floor clauses; no unresolved large-area warning",
+  agreement: "5. The team accepted the current Participation Agreement",
 };

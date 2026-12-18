@@ -4,6 +4,7 @@ import { db } from "../db";
 import { orgMemberships, sarOrgTerms } from "../db/schema";
 import type { ActivationFacts } from "./activation-checklist-rules";
 import { LARGE_AREA_KM2 } from "./area-checks";
+import { agreementFacts } from "./participation-agreement";
 import { latestTestAlerts, testAlertFact, type TestAlertRow } from "./test-alert";
 
 // The facts behind a real team's activation checklist (plan 33 §6.9 G2;
@@ -36,6 +37,7 @@ export async function activationViews(orgIds: string[], now: Date): Promise<Map<
     .where(and(inArray(sarOrgTerms.orgId, orgIds), eq(sarOrgTerms.status, "published")))
     .groupBy(sarOrgTerms.orgId);
   const tests = await latestTestAlerts(orgIds);
+  const agreements = await agreementFacts(orgIds);
 
   for (const o of orgs) {
     const mine = members.filter((m) => m.orgId === o.id);
@@ -51,6 +53,7 @@ export async function activationViews(orgIds: string[], now: Date): Promise<Map<
         areaKm2,
         largeArea: areaKm2 !== null && areaKm2 > LARGE_AREA_KM2,
         testAlert: testAlertFact(testAlert, now),
+        agreement: agreements.get(o.id)!,
       },
       testAlert,
     });

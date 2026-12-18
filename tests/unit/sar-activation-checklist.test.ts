@@ -34,6 +34,10 @@ const facts: ActivationFacts = {
       },
     ],
   },
+  agreement: {
+    currentVersion: 1,
+    accepted: { version: 1, acceptedAt: "2026-11-10T16:00:00.000Z", signerName: "Ana Rivera", signerTitle: "Team leader" },
+  },
 };
 const answers = activationAnswersSchema.parse({ callbackNumber: " +1 970 555 0100 ", callbackSpokeTo: "Sgt. Rivera", termsFloor: "on" });
 const byId = (items: ReturnType<typeof judgeChecklist>) => Object.fromEntries(items.map((i) => [i.id, i]));
@@ -48,7 +52,7 @@ describe("activationAnswersSchema", () => {
 describe("judgeChecklist", () => {
   it("passes every item for a complete team whose test reached it on both paths", () => {
     const items = byId(judgeChecklist(facts, answers));
-    for (const id of ["callback", "channels", "test_alert", "terms_area"]) expect(items[id]!.status).toBe("pass");
+    for (const id of ["callback", "channels", "test_alert", "terms_area", "agreement"]) expect(items[id]!.status).toBe("pass");
     expect(items.test_alert!.detail).toBe("Received on both paths from avserv-2.rmdig.ai");
     expect(checklistReady(judgeChecklist(facts, answers))).toBe(true);
   });
@@ -82,6 +86,15 @@ describe("judgeChecklist", () => {
 });
 
 describe("checklistReady and checklistRecord", () => {
+  it("fails item 5 until the team accepted the current Participation Agreement, saying why", () => {
+    const item = (agreement: ActivationFacts["agreement"]) => byId(judgeChecklist({ ...facts, agreement }, answers)).agreement!;
+    expect(item(facts.agreement)).toEqual({ id: "agreement", status: "pass", detail: "Version 1 accepted by Ana Rivera, Team leader" });
+    expect(item({ currentVersion: null, accepted: null })).toMatchObject({ status: "fail", detail: expect.stringContaining("No Participation Agreement is published yet") });
+    expect(item({ currentVersion: 1, accepted: null })).toMatchObject({ status: "fail", detail: expect.stringContaining("hasn't accepted") });
+    expect(item({ ...facts.agreement, currentVersion: 2 })).toMatchObject({ status: "fail", detail: expect.stringContaining("accepted version 1; version 2 is current") });
+    expect(checklistReady(judgeChecklist({ ...facts, agreement: { currentVersion: null, accepted: null } }, answers))).toBe(false);
+  });
+
   it("is ready only when every item passes", () => {
     const items = judgeChecklist(facts, answers).map((i) => ({ ...i, status: "pass" as const }));
     expect(checklistReady(items)).toBe(true);
@@ -90,6 +103,6 @@ describe("checklistReady and checklistRecord", () => {
 
   it("records a beta single review with the answers, facts and items", () => {
     const items = judgeChecklist(facts, answers);
-    expect(checklistRecord(facts, answers, items)).toEqual({ version: 2, reviewMode: "beta_single", items, answers, facts });
+    expect(checklistRecord(facts, answers, items)).toEqual({ version: 3, reviewMode: "beta_single", items, answers, facts });
   });
 });

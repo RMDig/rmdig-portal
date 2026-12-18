@@ -41,6 +41,15 @@ const h = vi.hoisted(() => ({
         { node: "avserv-2.rmdig.ai", testId: "t1" as string | null, error: null as string | null, portal: "delivered" as string | null, email: "accepted" as string | null, portalArrived: true, portalReceived: true, emailConfirmed: true },
       ],
     },
+    agreement: {
+      currentVersion: 1 as number | null,
+      accepted: { version: 1, acceptedAt: "2026-11-10T16:00:00.000Z", signerName: "Ana Rivera", signerTitle: "Team leader" } as {
+        version: number;
+        acceptedAt: string;
+        signerName: string;
+        signerTitle: string;
+      } | null,
+    },
   },
   forceReady: true as boolean | null,
 }));
@@ -475,6 +484,17 @@ describe("the activation checklist at Approve (plan 33 §6.9 G2)", () => {
     for (const text of ["number you called", "1 member", "no confirmed on-call email", "floor clauses not confirmed"]) expect(error).toContain(text);
   });
 
+  it("refuses a team that hasn't accepted the current Participation Agreement (plan 81 P6)", async () => {
+    h.forceReady = null;
+    const saved = h.facts;
+    h.facts = { ...h.facts, agreement: { currentVersion: 2, accepted: saved.agreement.accepted } };
+    const res = await reviewSarOrgAction(null, answered(fd("approve")));
+    h.facts = saved;
+    expect(res).toMatchObject({ ok: false, error: expect.stringContaining("5. The team accepted the current Participation Agreement") });
+    expect(h.logs).toHaveLength(0);
+    expect(h.sync).not.toHaveBeenCalled();
+  });
+
   it("approves a team that passes every item, with no override", async () => {
     h.forceReady = null;
     const res = await reviewSarOrgAction(null, answered(fd("approve")));
@@ -484,12 +504,13 @@ describe("the activation checklist at Approve (plan 33 §6.9 G2)", () => {
 
   it("records every answer and check with the approval, as a beta single review", async () => {
     await reviewSarOrgAction(null, answered(fd("approve")));
-    const log = h.logs[0] as { action: string; checklist: { reviewMode: string; answers: unknown; facts: unknown; items: Array<{ id: string }> } };
+    const log = h.logs[0] as { action: string; checklist: { version: number; reviewMode: string; answers: unknown; facts: unknown; items: Array<{ id: string }> } };
     expect(log.action).toBe("approved");
     expect(log.checklist.reviewMode).toBe("beta_single");
     expect(log.checklist.answers).toEqual({ callbackNumber: "+1 970 555 0100", callbackSpokeTo: "Sgt. Rivera", termsFloor: true, largeAreaResolved: false });
     expect(log.checklist.facts).toEqual(h.facts);
-    expect(log.checklist.items.map((i) => i.id)).toEqual(["callback", "channels", "test_alert", "terms_area"]);
+    expect(log.checklist.items.map((i) => i.id)).toEqual(["callback", "channels", "test_alert", "terms_area", "agreement"]);
+    expect(log.checklist.version).toBe(3);
   });
 
   it("records no checklist on any other decision", async () => {
