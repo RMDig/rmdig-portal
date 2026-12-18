@@ -28,8 +28,8 @@ beforeAll(async () => {
   await migrate(drizzle(sql), { migrationsFolder: "lib/db/migrations" });
   const [u] = await sql<{ id: string }[]>`INSERT INTO users (email) VALUES ('lead@summit.org') RETURNING id`;
   const [o] = await sql<{ id: string }[]>`
-    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status)
-    VALUES ('Summit SAR', 'Lead', 'lead@summit.org', 'county_sar', 'blob://proof', ${u!.id}, 'approved') RETURNING id`;
+    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status)
+    VALUES ('Summit SAR', 'Lead', 'lead@summit.org', 'county_sar', 'blob://proof', 'blob://authority', ${u!.id}, 'approved') RETURNING id`;
   orgId = o!.id;
 }, 60_000);
 

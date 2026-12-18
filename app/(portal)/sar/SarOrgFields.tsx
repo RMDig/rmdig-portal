@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PROOF_DOC_LIMIT_LABEL } from "@/lib/blob/proof-limits";
+import { authorityDocRequired } from "@/lib/sar/authority-doc";
 import {
   defaultOperatingStatus,
   isOrgType,
@@ -74,10 +75,12 @@ export function OrgDetailsFields({
   initial,
   fieldErrors,
   onOrgTypeChange,
+  onOperatingStatusChange,
 }: {
   initial: OrgFieldValues;
   fieldErrors: FieldErrors;
   onOrgTypeChange?: (v: OrgType) => void;
+  onOperatingStatusChange?: (v: string) => void;
 }) {
   const [orgType, setOrgType] = useState<OrgType>(initial.orgType);
   const [operatingStatus, setOperatingStatus] = useState(initial.operatingStatus);
@@ -85,10 +88,12 @@ export function OrgDetailsFields({
     if (!isOrgType(value)) return; // only the options below can be chosen
     setOrgType(value);
     // Keep the status if it still fits; a patrol can't stay "County search & rescue".
-    setOperatingStatus((current) =>
-      operatingStatusFitsOrgType(value, current) ? current : defaultOperatingStatus(value),
-    );
+    if (!operatingStatusFitsOrgType(value, operatingStatus)) changeOperatingStatus(defaultOperatingStatus(value));
     onOrgTypeChange?.(value);
+  }
+  function changeOperatingStatus(value: string) {
+    setOperatingStatus(value);
+    onOperatingStatusChange?.(value);
   }
   return (
     <section className="space-y-4">
@@ -133,7 +138,7 @@ export function OrgDetailsFields({
           id="operatingStatus"
           name="operatingStatus"
           value={operatingStatus}
-          onChange={(e) => setOperatingStatus(e.target.value)}
+          onChange={(e) => changeOperatingStatus(e.target.value)}
           className={selectClass}
         >
           {OPERATING_STATUSES_BY_ORG_TYPE[orgType].map((value) => (
@@ -198,7 +203,22 @@ export function ProofHint({ orgType }: { orgType: string }) {
       {orgType === "ski_patrol"
         ? "A letter from the ski area naming your patrol, or a similar document. Before approving, we'll call the ski area's published phone number to confirm."
         : "A county registration letter, 501(c)(3) determination, or similar."}{" "}
-      PDF, PNG, or JPG, up to {PROOF_DOC_LIMIT_LABEL}.
+      PDF, PNG, or JPG. Your documents together can be up to {PROOF_DOC_LIMIT_LABEL}.
+    </p>
+  );
+}
+
+/** Proof of authority (AvServ plan 81 D3): what to send for this type and
+ *  status, and whether it's required (lib/sar/authority-doc.ts). */
+export function AuthorityHint({ orgType, operatingStatus }: { orgType: OrgType; operatingStatus: string }) {
+  const text = !authorityDocRequired({ orgType, operatingStatus })
+    ? "Optional for your organization type. If your team has one, a resolution of its governing body or a letter from the official it answers to."
+    : orgType === "ski_patrol"
+      ? "Required. A letter from your ski area consenting to your patrol taking part."
+      : "Required. A resolution of your team's governing body, or a letter from your sheriff's office or another responsible official.";
+  return (
+    <p className="text-muted-foreground text-sm">
+      {text} PDF, PNG, or JPG. Your documents together can be up to {PROOF_DOC_LIMIT_LABEL}.
     </p>
   );
 }

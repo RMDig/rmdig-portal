@@ -4,7 +4,6 @@ import { and, eq, sql } from "drizzle-orm";
 
 import { portalActor } from "@/lib/auth/portal-actor";
 import { canManageOrg } from "@/lib/auth/org-roles";
-import { ProofDocError, uploadProofDoc } from "@/lib/blob/upload";
 import { db } from "@/lib/db";
 import { sarOrgs, sarOrgStatusLog, users } from "@/lib/db/schema";
 import { sendSarOrgPendingReviewEmail } from "@/lib/email/send";
@@ -12,7 +11,9 @@ import { SAR_APPROVER_ROLE } from "@/lib/auth/roles";
 import { staffEmails } from "@/lib/auth/staff-recipients";
 import { logger } from "@/lib/logger";
 import { reportError, reportProblem } from "@/lib/report-error";
+import { ApplicationDocError, checkApplicationDocs, uploadApplicationDocs } from "@/lib/sar/application-docs";
 import { assessArea } from "@/lib/sar/area-checks";
+import { authorityDocRequired } from "@/lib/sar/authority-doc";
 import { setRegionGeom } from "@/lib/sar/geo";
 import { updateSarOrgSchema } from "@/lib/sar/schema";
 import { portalUrl } from "@/lib/email/links";
@@ -41,7 +42,12 @@ export async function updateSarOrgAction(
   }
 
   const [org] = await db
-    .select({ status: sarOrgs.status, isDrill: sarOrgs.isDrill, submitterEmail: users.email })
+    .select({
+      status: sarOrgs.status,
+      isDrill: sarOrgs.isDrill,
+      hasAuthorityDoc: sql<boolean>`${sarOrgs.authorityDocUrl} IS NOT NULL`,
+      submitterEmail: users.email,
+    })
     .from(sarOrgs)
     .innerJoin(users, eq(users.id, sarOrgs.createdByUserId))
     .where(eq(sarOrgs.id, orgId))
@@ -66,6 +72,17 @@ export async function updateSarOrgAction(
   }
   const data = parsed.data;
 
+  // Both documents are optional here ("keep the one on file"), except proof of
+  // authority when the type or status now needs one and none is on file
+  // (AvServ plan 81 D3). Checked before any upload.
+  const docsCheck = checkApplicationDocs(formData, {
+    proofDoc: false,
+    authorityDoc: !org.hasAuthorityDoc && authorityDocRequired(data),
+  });
+  if (!docsCheck.ok) {
+    return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: docsCheck.fieldErrors };
+  }
+
   // A new area AvServ would refuse can't be synced once approved (plan 33 §6.3
   // step 3, step 9.6). Before the upload, so a refused area doesn't orphan one.
   if (data.region) {
@@ -82,20 +99,18 @@ export async function updateSarOrgAction(
     }
   }
 
-  // A new proof document is optional; an empty file input means "keep it".
-  const file = formData.get("proofDoc");
-  let proofDocUrl: string | undefined;
-  if (file instanceof File && file.size > 0) {
-    try {
-      ({ url: proofDocUrl } = await uploadProofDoc(file));
-    } catch (err) {
-      if (err instanceof ProofDocError) {
-        return { ok: false, error: err.message, fieldErrors: { proofDoc: [err.message] } };
-      }
-      logger.error({ event: "sar.resubmit.upload_failed", userId, orgId, err });
-      return { ok: false, error: "Couldn't upload your document. Try again in a moment." };
+  // A new document is optional; an empty file input means "keep it".
+  let uploaded: Awaited<ReturnType<typeof uploadApplicationDocs>>;
+  try {
+    uploaded = await uploadApplicationDocs(docsCheck.docs);
+  } catch (err) {
+    if (err instanceof ApplicationDocError) {
+      return { ok: false, error: err.message, fieldErrors: { [err.field]: [err.message] } };
     }
+    logger.error({ event: "sar.resubmit.upload_failed", userId, orgId, err });
+    return { ok: false, error: "Couldn't upload your documents. Try again in a moment." };
   }
+  const { proofDocUrl, authorityDocUrl } = uploaded;
 
   try {
     await db.transaction(async (tx) => {
@@ -112,6 +127,7 @@ export async function updateSarOrgAction(
           operatingStatusOther: data.operatingStatusOther ?? null,
           reviewNote: null,
           ...(proofDocUrl ? { proofDocUrl } : {}),
+          ...(authorityDocUrl ? { authorityDocUrl } : {}),
           // A reviewer with the old version open can't decide on it any more.
           reviewRevision: sql`${sarOrgs.reviewRevision} + 1`,
         })
@@ -136,7 +152,7 @@ export async function updateSarOrgAction(
     return { ok: false, error: "Couldn't save your changes. Try again in a moment." };
   }
 
-  logger.info({ event: "sar.resubmit.success", userId, orgId, newRegion: !!data.region, newProof: !!proofDocUrl });
+  logger.info({ event: "sar.resubmit.success", userId, orgId, newRegion: !!data.region, newProof: !!proofDocUrl, newAuthority: !!authorityDocUrl });
   await notifyStaff(orgId, data.name, org.submitterEmail);
   return { ok: true };
 }

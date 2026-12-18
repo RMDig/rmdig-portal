@@ -173,7 +173,11 @@ resubmitted application emails every SAR approver with a link to its row.
    ski-area patrol), its operating status, a service-area map, and "View document"
    (proof of status, opened through the staff-only route; see "SAR proof
    documents"). Verify the org is real (registration / 501(c)(3)) and the service
-   area is sane.
+   area is sane. **Proof of authority** (AvServ plan 81 D3) is required, and
+   always on file, for a county or state SAR team (a resolution of its
+   governing body, or a letter from its sheriff's office or another responsible
+   official) and for a ski patrol (its ski area's consent letter). Check it
+   names this organization and comes from that body. Other teams may add one.
 4. **Ski-area patrols:** before approving, call the ski area on a number you find
    yourself (its website or a directory listing), never one from the application,
    and confirm the patrol and its contact person (AvApp doc 36 §9.3). Note the
@@ -1198,12 +1202,14 @@ refuses it.
 
 ## SAR proof documents
 
-Proof-of-status documents (county SAR registrations, 501(c)(3) letters) live in
-a **private** Vercel Blob store. Nothing links to them directly. Staff open one
-from the approvals queue ("View document"), which goes through
-`/admin/sar-approvals/proof/<orgId>`. That route checks the staff role, streams
-the file with `Cache-Control: private, no-store`, and logs `sar.proof.viewed`.
-Anyone else gets a 404.
+Proof-of-status documents (county SAR registrations, 501(c)(3) letters) and
+proofs of authority (governing-body resolutions, sheriff's letters, ski areas'
+consent letters; AvServ plan 81 D3) live in a **private** Vercel Blob store.
+Nothing links to them directly. Staff open one from the approvals queue ("View
+document"), which goes through `/admin/sar-approvals/proof/<orgId>`, with
+`?doc=authority` for the proof of authority. That route checks the staff role,
+streams the file with `Cache-Control: private, no-store`, and logs
+`sar.proof.viewed` with which document. Anyone else gets a 404.
 
 **One-time switch to a private store (before merging the PR that adds this):**
 1. Create the store: Vercel → Storage → Create → Blob → access **Private**, or

@@ -43,8 +43,8 @@ beforeAll(async () => {
   const [u] = await sql<{ id: string }[]>`INSERT INTO users (email) VALUES ('lead@summit.org') RETURNING id`;
   userId = u!.id;
   const [o] = await sql<{ id: string; acceptance_mode: string }[]>`
-    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status)
-    VALUES ('Summit SAR', 'Lead', 'lead@summit.org', 'county_sar', 'blob://p', ${userId}, 'approved') RETURNING id, acceptance_mode`;
+    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status)
+    VALUES ('Summit SAR', 'Lead', 'lead@summit.org', 'county_sar', 'blob://p', 'blob://authority', ${userId}, 'approved') RETURNING id, acceptance_mode`;
   orgId = o!.id;
   // Every team starts open.
   expect(o!.acceptance_mode).toBe("open");

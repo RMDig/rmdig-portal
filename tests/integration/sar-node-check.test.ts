@@ -42,8 +42,8 @@ const iso = (d: Date | null) => d?.toISOString() ?? null;
 async function team(name: string, status: string, sync: Array<{ node: string; outcome: string; code?: string; syncedAt?: Date | null; viewReadAt?: Date | null }>) {
   const [u] = await sql<{ id: string }[]>`INSERT INTO users (email) VALUES (${`${name.toLowerCase()}@sar.org`}) RETURNING id`;
   const [o] = await sql<{ id: string }[]>`
-    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status)
-    VALUES (${name}, 'Lead', ${`${name.toLowerCase()}@sar.org`}, 'county_sar', 'blob://p', ${u!.id}, ${status}) RETURNING id`;
+    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status)
+    VALUES (${name}, 'Lead', ${`${name.toLowerCase()}@sar.org`}, 'county_sar', 'blob://p', 'blob://authority', ${u!.id}, ${status}) RETURNING id`;
   ids[name] = o!.id;
   for (const s of sync) {
     await sql`INSERT INTO sar_org_sync (org_id, node, revision, outcome, error_code, attempted_at, synced_at, view_read_at)

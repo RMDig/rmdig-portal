@@ -40,9 +40,9 @@ beforeAll(async () => {
   await migrate(drizzle(sql), { migrationsFolder: "lib/db/migrations" });
   const [u] = await sql<{ id: string }[]>`INSERT INTO users (email) VALUES ('lead@sar.org') RETURNING id`;
   const orgs = await sql<{ id: string }[]>`
-    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status)
-    VALUES ('A', 'L', 'lead@sar.org', 'county_sar', 'blob://p', ${u!.id}, 'approved'),
-           ('B', 'L', 'lead@sar.org', 'county_sar', 'blob://p', ${u!.id}, 'approved')
+    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status)
+    VALUES ('A', 'L', 'lead@sar.org', 'county_sar', 'blob://p', 'blob://authority', ${u!.id}, 'approved'),
+           ('B', 'L', 'lead@sar.org', 'county_sar', 'blob://p', 'blob://authority', ${u!.id}, 'approved')
     RETURNING id`;
   teamA = orgs[0]!.id;
   teamB = orgs[1]!.id;

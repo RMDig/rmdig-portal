@@ -68,8 +68,8 @@ function heavy(holes: number): RegionPolygon {
 
 async function org(name: string, status: Status, area: RegionPolygon): Promise<string> {
   const [row] = await sql<{ id: string }[]>`
-    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status, region_geom)
-    VALUES (${name}, 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', ${userId}, ${status},
+    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status, region_geom)
+    VALUES (${name}, 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', 'blob://authority', ${userId}, ${status},
             ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(area)}), 4326)::geography)
     RETURNING id`;
   return row!.id;
@@ -218,8 +218,8 @@ describe("area log and stored area (PostGIS)", () => {
     if (!assessed.ok) throw new Error(assessed.message);
     expect(km2).toBeCloseTo(assessed.areaKm2, 0);
     const [bare] = await sql<{ id: string }[]>`
-      INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status)
-      VALUES ('No area yet', 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', ${userId}, 'pending') RETURNING id`;
+      INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status)
+      VALUES ('No area yet', 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', 'blob://authority', ${userId}, 'pending') RETURNING id`;
     expect(await geo.getRegionAreaKm2(bare!.id, exec)).toBeNull();
   });
 

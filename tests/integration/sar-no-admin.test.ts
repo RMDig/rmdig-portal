@@ -34,8 +34,8 @@ async function user(email: string): Promise<string> {
 
 async function team(name: string, status: string, members: Array<[string, "admin" | "dispatcher" | "responder"]>): Promise<string> {
   const [o] = await sql<{ id: string }[]>`
-    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status)
-    VALUES (${name}, 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', ${creatorId}, ${status}::sar_org_status) RETURNING id`;
+    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status)
+    VALUES (${name}, 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', 'blob://authority', ${creatorId}, ${status}::sar_org_status) RETURNING id`;
   for (const [userId, role] of members) {
     await sql`INSERT INTO org_memberships (org_id, user_id, role) VALUES (${o!.id}, ${userId}, ${role}::org_role)`;
   }

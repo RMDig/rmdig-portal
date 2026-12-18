@@ -52,8 +52,8 @@ beforeAll(async () => {
     INSERT INTO users (email) VALUES ('lead@summit.org'), ('second@summit.org'), ('member@summit.org') RETURNING id`;
   const [lead, second, member] = people.map((p) => p.id);
   const org = (name: string, status: string, mode: string) => sql<{ id: string }[]>`
-    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status, acceptance_mode)
-    VALUES (${name}, 'Lead', 'lead@summit.org', 'county_sar', 'blob://p', ${lead!}, ${status}, ${mode}) RETURNING id`;
+    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status, acceptance_mode)
+    VALUES (${name}, 'Lead', 'lead@summit.org', 'county_sar', 'blob://p', 'blob://authority', ${lead!}, ${status}, ${mode}) RETURNING id`;
   team = (await org("Summit SAR", "approved", "confirm_first"))[0]!.id;
   // Neither of these is read: an open team, and one AvServ doesn't hold yet.
   await org("Open SAR", "approved", "open");

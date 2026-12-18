@@ -56,6 +56,9 @@ export default async function EditOrgPage({ params }: { params: Promise<{ orgId:
         orgId={orgId}
         region={region}
         contactPhone={org.contactPhone}
+        // Whether one is on file, never its URL: documents open only through
+        // the staff route.
+        hasAuthorityDoc={org.authorityDocUrl !== null}
         initial={{
           orgType: org.orgType,
           name: org.name,

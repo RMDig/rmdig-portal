@@ -38,9 +38,9 @@ beforeAll(async () => {
   memberId = u!.id;
   staffId = s!.id;
   const orgs = await sql<{ id: string }[]>`
-    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status)
-    VALUES ('Summit SAR', 'Lead', 'lead@summit.org', 'county_sar', 'blob://proof', ${memberId}, 'pending'),
-           ('Other SAR', 'Lead', 'lead@summit.org', 'county_sar', 'blob://proof', ${memberId}, 'pending')
+    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status)
+    VALUES ('Summit SAR', 'Lead', 'lead@summit.org', 'county_sar', 'blob://proof', 'blob://authority', ${memberId}, 'pending'),
+           ('Other SAR', 'Lead', 'lead@summit.org', 'county_sar', 'blob://proof', 'blob://authority', ${memberId}, 'pending')
     RETURNING id`;
   orgId = orgs[0]!.id;
   otherOrgId = orgs[1]!.id;

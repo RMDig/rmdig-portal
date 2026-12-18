@@ -161,6 +161,9 @@ export async function seedDemoWorld(
         contactEmail: people.sarEmail,
         operatingStatus: "volunteer_group",
         proofDocUrl: "https://example.invalid/preview-demo-proof.pdf",
+        // The patrol needs one (sar_orgs_authority_when_required); the team
+        // shows the optional case.
+        authorityDocUrl: o.patrol ? "https://example.invalid/preview-demo-authority.pdf" : null,
         status: "approved",
         approvedAt: now,
         approvedByUserId: people.admin,
