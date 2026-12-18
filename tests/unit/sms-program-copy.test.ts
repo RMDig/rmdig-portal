@@ -56,14 +56,15 @@ describe("Add Contact consent copy (AvApp compliance_copy.dart twins, contract ย
       "I confirm I have this person's permission to add them as my emergency contact, and for AvAI to text them about my trips and if I may need help.",
     );
     expect(CONTACT_SMS_DISCLOSURE).toBe(
-      "They'll get texts from AvAI about your trips, missed check-ins and emergencies, including automatic accident alerts. Msg frequency varies. Msg & data rates may apply. They can reply STOP to opt out.",
+      "They'll get texts from AvAI about your trips, missed check-ins and emergencies. Msg frequency varies. Msg & data rates may apply. They can reply STOP to opt out.",
     );
   });
 
-  it("the disclosure states the elements the campaign's message flow names, including automatic alerts", () => {
+  it("the disclosure states the elements the live campaign's message flow names, and no accident alerts", () => {
     expect(CONTACT_SMS_DISCLOSURE).toMatch(/your trips, missed check-ins and emergencies/);
-    // Restored 2026-10-11 (owner decision reversing D4; AvServ plan 38a ยง0 item 2).
-    expect(CONTACT_SMS_DISCLOSURE).toMatch(/including automatic accident alerts/);
+    // CPJ5TC8 doesn't list accident alerts (owner, 2026-12-17). The clause
+    // returns with the approved plan 38a re-filing.
+    expect(CONTACT_SMS_DISCLOSURE).not.toMatch(/accident/i);
     expect(CONTACT_SMS_DISCLOSURE).toMatch(/Msg frequency varies/);
     expect(CONTACT_SMS_DISCLOSURE).toMatch(/Msg & data rates may apply/);
     expect(CONTACT_SMS_DISCLOSURE).toMatch(/reply STOP/);
@@ -72,18 +73,20 @@ describe("Add Contact consent copy (AvApp compliance_copy.dart twins, contract ย
 
 describe("/sms consent screenshot", () => {
   // AvApp docs/screenshots/add_contact_attestation.png as regenerated in
-  // AvApp #259 (2d7fe15; box unticked, Save disabled, the disclosure naming
-  // automatic accident alerts). The render is deterministic, so it matches
-  // the 987465e capture byte for byte. A new app screenshot updates this hash
-  // and the consent strings together.
-  const APPROVED_SHA256 = "9beb72cc9fb5a409f9247233fa236f8cf440f44583a2592ca699b1172db4e772";
+  // AvApp #601 (2026-12-17; box unticked, Save disabled, the disclosure
+  // without accident alerts, matching campaign CPJ5TC8), copied from AvApp
+  // main. A new app screenshot updates this hash and the consent strings
+  // together.
+  const APPROVED_SHA256 = "93cac00abc971be969bbc83c6aa450de86a42d9457a1e6c32dc187e2d958ae36";
   // Earlier screenshots: without the disclosure line, with the
-  // missed-check-ins-only disclosure, then the narrowed disclosure (7b89e7a,
-  // trips, missed check-ins and emergencies).
+  // missed-check-ins-only disclosure, the narrowed disclosure (7b89e7a,
+  // trips, missed check-ins and emergencies), then AvApp #259's line naming
+  // automatic accident alerts (2d7fe15).
   const SUPERSEDED_SHA256 = [
     "41457e9b5f5cddcfc923af115fae973763b6c459b85bb10bd34914cd50745169",
     "d93905399e7ca80a466e6a7918e2023da6728f47b9639f7e3d42acf4079dbb48",
     "7749f895e46b35ebe153e936bda136443fb111d2726933f7f6f69275f6f0b999",
+    "9beb72cc9fb5a409f9247233fa236f8cf440f44583a2592ca699b1172db4e772",
   ];
 
   it("is the current AvApp screenshot with the disclosure line", () => {
