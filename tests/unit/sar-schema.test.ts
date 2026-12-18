@@ -147,6 +147,18 @@ describe("org type and resubmission (docs/plans/33)", () => {
     expect(createSarOrgSchema.parse({ ...base, orgType: "ski_patrol" }).orgType).toBe("ski_patrol");
   });
 
+  it("refuses county or state SAR as a ski patrol's operating status, on submit and resubmit", () => {
+    const { tosAccepted: _t, ...resubmit } = base;
+    for (const operatingStatus of ["county_sar", "state_sar"]) {
+      const r = createSarOrgSchema.safeParse({ ...base, orgType: "ski_patrol", operatingStatus });
+      expect(r.success).toBe(false);
+      if (!r.success) expect(r.error.flatten().fieldErrors.operatingStatus).toBeDefined();
+      expect(updateSarOrgSchema.safeParse({ ...resubmit, orgType: "ski_patrol", operatingStatus }).success).toBe(false);
+      // A SAR team may still claim them.
+      expect(createSarOrgSchema.safeParse({ ...base, operatingStatus }).success).toBe(true);
+    }
+  });
+
   it("rejects an unknown org type", () => {
     expect(createSarOrgSchema.safeParse({ ...base, orgType: "fire_department" }).success).toBe(false);
   });
