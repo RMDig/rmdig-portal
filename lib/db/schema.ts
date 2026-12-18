@@ -480,6 +480,12 @@ export const sarOrgs = pgTable("sar_orgs", {
   // submission without proof can't be reviewed. Only a drill team has none,
   // because nothing outside RMDig is verified for it (plan 37 §4.1).
   proofDocUrl: text("proof_doc_url"),
+  // Proof of authority (AvServ plan 81 §3, D3), in the same private Blob
+  // store: a county or state SAR team's governing-body resolution or sheriff's
+  // letter, a ski patrol's consent letter from its ski area. Required for those
+  // while the org is under review or live (sar_orgs_authority_when_required,
+  // lib/sar/authority-doc.ts); optional for every other team.
+  authorityDocUrl: text("authority_doc_url"),
   status: sarOrgStatus("status").default("pending").notNull(),
   createdByUserId: uuid("created_by_user_id")
     .notNull()
@@ -555,6 +561,14 @@ export const sarOrgs = pgTable("sar_orgs", {
       .on(t.contactPhone)
       .where(sql`contact_phone IS NOT NULL AND sar_org_holds_phone(status) AND NOT is_drill`),
     check("sar_orgs_proof_unless_drill", sql`${t.isDrill} OR ${t.proofDocUrl} IS NOT NULL`),
+    // Mirrors authorityDocRequired (lib/sar/authority-doc.ts). Not required once
+    // rejected or withdrawn: such an org receives nothing, and the three test
+    // applications rejected in 2026-10 predate the field. No path reopens a
+    // rejected application, so the rule can't be dodged by reopening one.
+    check(
+      "sar_orgs_authority_when_required",
+      sql`${t.isDrill} OR ${t.authorityDocUrl} IS NOT NULL OR ${t.status} IN ('rejected', 'withdrawn') OR NOT (${t.operatingStatus} IN ('county_sar', 'state_sar') OR ${t.orgType} = 'ski_patrol')`,
+    ),
     // AvServ refuses any other drill team (422 drill_team_invalid), so the
     // portal refuses it first: SAR type, and "drill" in the name.
     check(

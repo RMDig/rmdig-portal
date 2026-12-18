@@ -154,11 +154,11 @@ export async function seedApprovedOrg(ownerEmail: string, orgName: string): Prom
     if (!owner) throw new Error(`seedApprovedOrg: no seeded user ${ownerEmail}`);
     const [org] = await sql<{ id: string }[]>`
       INSERT INTO sar_orgs
-        (name, contact_name, contact_email, operating_status, proof_doc_url,
+        (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url,
          status, created_by_user_id, approved_at, approved_by_user_id)
       VALUES
         (${orgName}, 'E2E Owner', 'owner@sar.test', 'county_sar',
-         'https://blob.local/e2e.pdf', 'approved', ${owner.id}, now(), ${owner.id})
+         'https://blob.local/e2e.pdf', 'blob://authority', 'approved', ${owner.id}, now(), ${owner.id})
       RETURNING id
     `;
     await sql`

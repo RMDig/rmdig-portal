@@ -43,12 +43,19 @@ test.describe("SAR org creation (mock)", () => {
     await expect(page.getByLabel("Describe your organization type")).toBeVisible();
     await expect(status.locator('option[value="county_sar"]')).toHaveCount(0);
     await expect(page.getByText(/letter from the ski area/)).toBeVisible();
+    await expect(page.getByText(/^Required\. A letter from your ski area consenting/)).toBeVisible();
 
     // A SAR team's county status doesn't survive a switch to patrol.
     await type.selectOption("sar_team");
     await status.selectOption("county_sar");
     await type.selectOption("ski_patrol");
     await expect(status).toHaveValue("other");
+
+    // A volunteer SAR team may skip proof of authority.
+    await type.selectOption("sar_team");
+    await status.selectOption("volunteer_group");
+    await expect(page.getByText(/^Optional for your organization type/)).toBeVisible();
+    await expect(page.locator('input[name="authorityDoc"]')).not.toHaveAttribute("required", "");
   });
 
   test("submits an application, persists it pending, and lands on the pending page", async ({
@@ -81,6 +88,22 @@ test.describe("SAR org creation (mock)", () => {
       mimeType: "application/pdf",
       buffer: Buffer.from("%PDF-1.4 e2e proof"),
     });
+    // County SAR needs proof of authority too (AvServ plan 81 D3). The two
+    // documents share 4 MB: one that would push the pair over is turned away.
+    await expect(page.getByText(/^Required\. A resolution of your team's governing body/)).toBeVisible();
+    const authorityInput = page.locator('input[name="authorityDoc"]');
+    await authorityInput.setInputFiles({
+      name: "too-big.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.alloc(4 * 1024 * 1024),
+    });
+    await expect(page.getByText(/together they must be 4 MB or smaller/)).toBeVisible();
+    await expect(authorityInput).toHaveJSProperty("value", "");
+    await authorityInput.setInputFiles({
+      name: "resolution.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4 e2e authority"),
+    });
     await page.locator('input[name="tosAccepted"]').check();
 
     // Submitted with no service area: the plain-words error shows, and nothing
@@ -89,6 +112,7 @@ test.describe("SAR org creation (mock)", () => {
     await page.getByRole("button", { name: /submit application/i }).click();
     await expect(page.getByText("Draw your service area on the map, or enter its corner points.")).toBeVisible();
     await expect(page.getByText("proof.pdf")).toBeVisible();
+    await expect(page.getByText("resolution.pdf")).toBeVisible();
     expect(await proofInput.evaluate((el) => (el as HTMLInputElement).files?.length ?? 0)).toBe(1);
     await expect(page.getByLabel("Organization name")).toHaveValue(orgName);
 

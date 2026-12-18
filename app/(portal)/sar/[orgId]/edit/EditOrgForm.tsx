@@ -9,7 +9,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+import { authorityDocRequired } from "@/lib/sar/authority-doc";
+
 import {
+  AuthorityHint,
   ContactFields,
   FieldError,
   OrgDetailsFields,
@@ -30,15 +33,21 @@ export function EditOrgForm({
   initial,
   region,
   contactPhone,
+  hasAuthorityDoc,
 }: {
   orgId: string;
   initial: OrgFieldValues;
   region: PreviewPolygon | null;
   contactPhone: string | null;
+  hasAuthorityDoc: boolean;
 }) {
   const [state, formAction, pending] = useActionState(updateSarOrgAction.bind(null, orgId), null);
   const fieldErrors = state && !state.ok ? state.fieldErrors : undefined;
   const [orgType, setOrgType] = useState(initial.orgType);
+  const [operatingStatus, setOperatingStatus] = useState(initial.operatingStatus);
+  // The two documents share one size cap (lib/blob/proof-limits.ts).
+  const [proofBytes, setProofBytes] = useState(0);
+  const [authorityBytes, setAuthorityBytes] = useState(0);
   // Edits, and a newly chosen document, survive a rejected resubmit.
   const values = initial;
   const [redraw, setRedraw] = useState(region === null);
@@ -60,7 +69,12 @@ export function EditOrgForm({
   return (
     <form action={formAction} onSubmit={submitWithoutReset(formAction)} className="space-y-8">
 
-      <OrgDetailsFields initial={values} fieldErrors={fieldErrors} onOrgTypeChange={setOrgType} />
+      <OrgDetailsFields
+        initial={values}
+        fieldErrors={fieldErrors}
+        onOrgTypeChange={setOrgType}
+        onOperatingStatusChange={setOperatingStatus}
+      />
 
       <section className="space-y-4">
         <h2 className="text-lg font-medium">Primary contact</h2>
@@ -114,6 +128,25 @@ export function EditOrgForm({
           required={false}
           ariaLabel="Replace proof document (optional)"
           serverErrors={fieldErrors?.proofDoc}
+          otherBytes={authorityBytes}
+          onBytesChange={setProofBytes}
+        />
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-lg font-medium">Proof of authority</h2>
+        <AuthorityHint orgType={orgType} operatingStatus={operatingStatus} />
+        {hasAuthorityDoc ? (
+          <p className="text-muted-foreground text-sm">Your current document stays unless you attach a new one.</p>
+        ) : null}
+        <ProofDocInput
+          name="authorityDoc"
+          required={!hasAuthorityDoc && authorityDocRequired({ orgType, operatingStatus })}
+          ariaLabel={hasAuthorityDoc ? "Replace proof-of-authority document (optional)" : "Proof-of-authority document"}
+          missingLabel="your proof-of-authority document"
+          serverErrors={fieldErrors?.authorityDoc}
+          otherBytes={proofBytes}
+          onBytesChange={setAuthorityBytes}
         />
       </section>
 

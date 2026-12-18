@@ -57,8 +57,8 @@ beforeAll(async () => {
   sql = postgres(testUrl, { max: 2, onnotice: () => {} });
   await migrate(drizzle(sql), { migrationsFolder: "lib/db/migrations" });
   const [user] = await sql<{ id: string }[]>`INSERT INTO users (email) VALUES ('lead@sar.org') RETURNING id`;
-  await sql`INSERT INTO sar_orgs (id, name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status)
-            VALUES (${ORG}, 'Summit SAR', 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', ${user!.id}, 'approved')`;
+  await sql`INSERT INTO sar_orgs (id, name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status)
+            VALUES (${ORG}, 'Summit SAR', 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', 'blob://authority', ${user!.id}, 'approved')`;
   await store(overdue, "2026-10-18T10:00:00Z");
   await store(sendHelp, "2026-10-18T10:00:00Z");
   for (const [id, refersTo] of [["m-clear-1", "a-overdue"], ["m-clear-2", "a-help"]] as const) {

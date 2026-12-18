@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   userId: "admin-1" as string | undefined,
   canManage: true,
-  orgRows: [{ status: "pending", submitterEmail: "sub@sar.org" }] as unknown[],
+  orgRows: [{ status: "pending", hasAuthorityDoc: true, submitterEmail: "sub@sar.org" }] as unknown[],
   admins: [{ email: "op@rmdig.ai" }] as unknown[],
   selectN: 0,
   updates: [] as unknown[],
@@ -102,7 +102,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.userId = "admin-1";
   h.canManage = true;
-  h.orgRows = [{ status: "pending", submitterEmail: "sub@sar.org" }];
+  h.orgRows = [{ status: "pending", hasAuthorityDoc: true, submitterEmail: "sub@sar.org" }];
   h.admins = [{ email: "op@rmdig.ai" }];
   h.selectN = 0;
   h.updates = [];
@@ -130,6 +130,28 @@ describe("updateSarOrgAction", () => {
     expect(h.upload).not.toHaveBeenCalled();
     expect(h.inserts[0]).toMatchObject({ orgId: ORG, action: "resubmitted", fromStatus: "pending", toStatus: "pending", actorUserId: "admin-1" });
     expect(h.email).toHaveBeenCalledWith("op@rmdig.ai", expect.objectContaining({ orgName: "Summit Patrol", submitterEmail: "sub@sar.org" }));
+  });
+
+  it("needs proof of authority when none is on file and the type now requires one, before any upload", async () => {
+    h.orgRows = [{ status: "pending", hasAuthorityDoc: false, submitterEmail: "sub@sar.org" }];
+    const res = await updateSarOrgAction(ORG, null, form());
+    expect(res).toMatchObject({ ok: false, fieldErrors: { authorityDoc: ["Attach your proof-of-authority document."] } });
+    expect(h.upload).not.toHaveBeenCalled();
+    expect(h.updates).toEqual([]);
+
+    // Attached: stored beside the proof of organization, which is kept.
+    h.selectN = 0;
+    const letter = new File([new Uint8Array([1])], "consent.pdf", { type: "application/pdf" });
+    expect(await updateSarOrgAction(ORG, null, form({ authorityDoc: letter }))).toEqual({ ok: true });
+    expect(h.updates[0]).toMatchObject({ authorityDocUrl: "https://abc.private.blob.vercel-storage.com/sar-proofs/new.pdf" });
+    expect(h.updates[0]).not.toHaveProperty("proofDocUrl");
+  });
+
+  it("doesn't need proof of authority for a team type that doesn't require it", async () => {
+    h.orgRows = [{ status: "pending", hasAuthorityDoc: false, submitterEmail: "sub@sar.org" }];
+    const res = await updateSarOrgAction(ORG, null, form({ orgType: "sar_team", operatingStatus: "volunteer_group" }));
+    expect(res).toEqual({ ok: true });
+    expect(h.updates[0]).not.toHaveProperty("authorityDocUrl");
   });
 
   it("replaces the area and the document when provided", async () => {

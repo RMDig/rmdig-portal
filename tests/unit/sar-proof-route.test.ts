@@ -26,7 +26,7 @@ vi.mock("@/lib/db", () => {
 import { GET } from "@/app/(portal)/admin/sar-approvals/proof/[orgId]/route";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
-const call = (orgId = ORG) => GET(new Request("http://x"), { params: Promise.resolve({ orgId }) });
+const call = (orgId = ORG, query = "") => GET(new Request(`http://x${query}`), { params: Promise.resolve({ orgId }) });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -43,7 +43,22 @@ describe("GET proof document", () => {
     expect(res.headers.get("content-type")).toBe("application/pdf");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(h.log.info).toHaveBeenCalledWith({ event: "sar.proof.viewed", staffId: "staff-1", orgId: ORG });
+    expect(h.log.info).toHaveBeenCalledWith({ event: "sar.proof.viewed", staffId: "staff-1", orgId: ORG, doc: "organization" });
+  });
+
+  it("opens the proof of authority with ?doc=authority, and logs which document", async () => {
+    const res = await call(ORG, "?doc=authority");
+    expect(res.status).toBe(200);
+    expect(h.log.info).toHaveBeenCalledWith({ event: "sar.proof.viewed", staffId: "staff-1", orgId: ORG, doc: "authority" });
+  });
+
+  it("answers 404 for an unknown document, and says so when no proof of authority is on file", async () => {
+    expect((await call(ORG, "?doc=other")).status).toBe(404);
+    h.rows = [{ url: null }];
+    const res = await call(ORG, "?doc=authority");
+    expect(res.status).toBe(404);
+    expect(await res.text()).toBe("This organization has no proof-of-authority document.");
+    expect(h.getProofDoc).not.toHaveBeenCalled();
   });
 
   it("answers 404 to non-staff and signed-out visitors without reading anything", async () => {

@@ -57,8 +57,8 @@ beforeAll(async () => {
   await sql`INSERT INTO platform_role_log (action, role, target_email) VALUES ('granted', 'rmdig_admin', 'admin@rmdig.ai')`;
   await migrate(drizzle(sql), { migrationsFolder: "lib/db/migrations" });
   const [user] = await sql<{ id: string }[]>`INSERT INTO users (email) VALUES ('lead@sar.org') RETURNING id`;
-  await sql`INSERT INTO sar_orgs (id, name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status)
-            VALUES (${ORG}, 'Summit SAR', 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', ${user!.id}, 'approved')`;
+  await sql`INSERT INTO sar_orgs (id, name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status)
+            VALUES (${ORG}, 'Summit SAR', 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', 'blob://authority', ${user!.id}, 'approved')`;
   for (const id of ["m-avserv-2", "m-avserv-3"]) {
     await sql`INSERT INTO sar_intake_messages (message_id, alert_id, org_id, kind, node, drill, sent_at, payload)
               VALUES (${id}, 'sub:team', ${ORG}, 'overdue', ${id.slice(2)}, false, now(), '{}'::jsonb)`;

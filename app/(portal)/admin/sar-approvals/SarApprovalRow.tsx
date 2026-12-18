@@ -48,6 +48,8 @@ export interface PendingOrg {
   submittedAt: string; // ISO
   operatingStatus: string;
   operatingStatusOther: string | null;
+  /** A proof of authority is on file (AvServ plan 81 D3). */
+  hasAuthorityDoc: boolean;
   regionName: string | null;
   region: PreviewPolygon | null;
   reverifyBy: string | null;
@@ -157,6 +159,23 @@ export function SarApprovalRow({ org }: { org: PendingOrg }) {
             >
               View document
             </a>
+          </dd>
+        </div>
+        <div>
+          <dt className="inline font-medium text-foreground">Proof of authority: </dt>
+          <dd className="inline">
+            {org.hasAuthorityDoc ? (
+              <a
+                href={`/admin/sar-approvals/proof/${org.id}?doc=authority`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-foreground underline"
+              >
+                View document
+              </a>
+            ) : (
+              "None (optional for this organization type)"
+            )}
           </dd>
         </div>
       </dl>

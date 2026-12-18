@@ -30,8 +30,8 @@ beforeAll(async () => {
   const [u] = await sql<{ id: string }[]>`INSERT INTO users (email) VALUES ('lead@summit.org') RETURNING id`;
   userId = u!.id;
   const [o] = await sql<{ id: string; max_active_checkouts: number | null }[]>`
-    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status)
-    VALUES ('Summit SAR', 'Lead', 'lead@summit.org', 'county_sar', 'blob://p', ${userId}, 'approved') RETURNING id, max_active_checkouts`;
+    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status)
+    VALUES ('Summit SAR', 'Lead', 'lead@summit.org', 'county_sar', 'blob://p', 'blob://authority', ${userId}, 'approved') RETURNING id, max_active_checkouts`;
   orgId = o!.id;
   expect(o!.max_active_checkouts).toBeNull();
 }, 60_000);

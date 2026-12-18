@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/lib/auth";
@@ -43,6 +43,9 @@ export default async function SarApprovalsPage() {
       submittedAt: sarOrgs.createdAt,
       operatingStatus: sarOrgs.operatingStatus,
       operatingStatusOther: sarOrgs.operatingStatusOther,
+      // Whether one is on file, never its URL: rows reach the browser, and
+      // documents open only through the staff route.
+      hasAuthorityDoc: sql<boolean>`${sarOrgs.authorityDocUrl} IS NOT NULL`,
       regionName: sarOrgs.regionName,
       reverifyBy: sarOrgs.reverifyBy,
       reviewRevision: sarOrgs.reviewRevision,

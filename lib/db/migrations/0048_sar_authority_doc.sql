@@ -1,0 +1,2 @@
+ALTER TABLE "sar_orgs" ADD COLUMN "authority_doc_url" text;--> statement-breakpoint
+ALTER TABLE "sar_orgs" ADD CONSTRAINT "sar_orgs_authority_when_required" CHECK ("sar_orgs"."is_drill" OR "sar_orgs"."authority_doc_url" IS NOT NULL OR "sar_orgs"."status" IN ('rejected', 'withdrawn') OR NOT ("sar_orgs"."operating_status" IN ('county_sar', 'state_sar') OR "sar_orgs"."org_type" = 'ski_patrol'));

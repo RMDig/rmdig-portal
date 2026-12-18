@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/env", () => ({ env: {} }));
 
-import { PROOF_DOC_ACCEPT, PROOF_DOC_MAX_BYTES, proofDocProblem } from "@/lib/blob/proof-limits";
+import { PROOF_DOC_ACCEPT, PROOF_DOC_MAX_BYTES, proofDocProblem, proofDocsTotalProblem } from "@/lib/blob/proof-limits";
 import nextConfig from "@/next.config";
 
 const MB = 1024 * 1024;
@@ -37,13 +37,33 @@ describe("proofDocProblem", () => {
     expect(proofDocProblem({ size: 1000, type: "image/heic" })).toMatch(/PDF, PNG, or JPG/);
   });
 
+  it("names the document in the attach message", () => {
+    expect(proofDocProblem({ size: 0, type: "application/pdf" }, "your proof-of-authority document")).toBe(
+      "Attach your proof-of-authority document.",
+    );
+  });
+
   it("offers the browser exactly the accepted types", () => {
     expect(PROOF_DOC_ACCEPT).toBe("application/pdf,image/png,image/jpeg");
   });
 });
 
+describe("proofDocsTotalProblem (two documents share the cap, AvServ plan 81 D3)", () => {
+  it("accepts any pair up to 4 MB together", () => {
+    expect(proofDocsTotalProblem([2 * MB, 2 * MB])).toBeNull();
+    expect(proofDocsTotalProblem([PROOF_DOC_MAX_BYTES, 0])).toBeNull();
+  });
+
+  it("refuses a pair over 4 MB together, with the total and the hint", () => {
+    const problem = proofDocsTotalProblem([3 * MB, 1.2 * MB]);
+    expect(problem).toMatch(/add up to 4\.2 MB/);
+    expect(problem).toMatch(/together they must be 4 MB or smaller/);
+    expect(problem).toMatch(/smaller size|lower resolution/);
+  });
+});
+
 describe("the server-action body limit", () => {
-  it("fits a maximum-size document plus the rest of the form, within Vercel's 4.5 MB", () => {
+  it("fits the documents' shared maximum plus the rest of the form, within Vercel's 4.5 MB", () => {
     const limit = nextConfig.experimental?.serverActions?.bodySizeLimit;
     expect(typeof limit).toBe("string");
     const limitBytes = bytes(limit as string);

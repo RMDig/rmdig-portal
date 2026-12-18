@@ -3,7 +3,6 @@
 import { eq } from "drizzle-orm";
 
 import { portalActor } from "@/lib/auth/portal-actor";
-import { ProofDocError, uploadProofDoc } from "@/lib/blob/upload";
 import { db } from "@/lib/db";
 import {
   orgMemberships,
@@ -14,7 +13,9 @@ import {
 import { sendSarOrgPendingReviewEmail, sendSarOrgSubmittedEmail } from "@/lib/email/send";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { requireVerifiedOrgPhone } from "@/lib/phone/org-phone";
+import { ApplicationDocError, checkApplicationDocs, uploadApplicationDocs } from "@/lib/sar/application-docs";
 import { assessArea } from "@/lib/sar/area-checks";
+import { authorityDocRequired } from "@/lib/sar/authority-doc";
 import { setRegionGeom } from "@/lib/sar/geo";
 import { createSarOrgSchema } from "@/lib/sar/schema";
 import { SAR_APPROVER_ROLE } from "@/lib/auth/roles";
@@ -70,6 +71,14 @@ export async function createSarOrgAction(
   }
   const data = parsed.data;
 
+  // Both documents are checked now and uploaded only after every other check,
+  // so a bad form uploads nothing (AvServ plan 81 D3: proof of authority is
+  // required for county and state SAR and for patrols).
+  const docsCheck = checkApplicationDocs(formData, { proofDoc: true, authorityDoc: authorityDocRequired(data) });
+  if (!docsCheck.ok) {
+    return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: docsCheck.fieldErrors };
+  }
+
   // An area AvServ would refuse can't be synced once approved, so it's refused
   // here, in the check's own words (plan 33 §6.3 step 3, step 9.6). Before the
   // phone gate and upload, so a refused area costs neither.
@@ -95,22 +104,22 @@ export async function createSarOrgAction(
     return { ok: false, error: phoneGate.error, fieldErrors: phoneGate.fieldErrors };
   }
 
-  // Upload the proof doc after field validation (so a bad form doesn't upload)
-  // but before the transaction (the row needs the URL). A failed transaction
-  // orphans the blob — acceptable, and rarer than a failed upload blocking submit.
-  const file = formData.get("proofDoc");
+  // Upload the documents after field validation (so a bad form doesn't upload)
+  // but before the transaction (the row needs the URLs). A failed transaction
+  // orphans the blobs — acceptable, and rarer than a failed upload blocking submit.
   let proofDocUrl: string;
+  let authorityDocUrl: string | undefined;
   try {
-    if (!(file instanceof File)) {
-      throw new ProofDocError("Attach your proof-of-status document.");
-    }
-    ({ url: proofDocUrl } = await uploadProofDoc(file));
+    const uploaded = await uploadApplicationDocs(docsCheck.docs);
+    if (!uploaded.proofDocUrl) throw new Error("the required proof document was checked but not uploaded");
+    proofDocUrl = uploaded.proofDocUrl;
+    authorityDocUrl = uploaded.authorityDocUrl;
   } catch (err) {
-    if (err instanceof ProofDocError) {
-      return { ok: false, error: err.message, fieldErrors: { proofDoc: [err.message] } };
+    if (err instanceof ApplicationDocError) {
+      return { ok: false, error: err.message, fieldErrors: { [err.field]: [err.message] } };
     }
     logger.error({ event: "sar.create.upload_failed", userId, err });
-    return { ok: false, error: "Couldn't upload your document. Try again in a moment." };
+    return { ok: false, error: "Couldn't upload your documents. Try again in a moment." };
   }
 
   // Persist atomically: the org, its PostGIS region, the submitter's admin
@@ -131,6 +140,7 @@ export async function createSarOrgAction(
           operatingStatus: data.operatingStatus,
           operatingStatusOther: data.operatingStatusOther,
           proofDocUrl,
+          authorityDocUrl: authorityDocUrl ?? null,
           createdByUserId: userId,
         })
         .returning({ id: sarOrgs.id });

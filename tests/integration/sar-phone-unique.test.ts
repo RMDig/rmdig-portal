@@ -29,8 +29,8 @@ let userId: string;
 type Status = "pending" | "approved" | "rejected" | "suspended" | "leaving" | "withdrawn";
 
 async function org(phone: string, status: Status): Promise<void> {
-  await sql`INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, status, contact_phone)
-            VALUES ('Test team', 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', ${userId}, ${status}, ${phone})`;
+  await sql`INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, status, contact_phone)
+            VALUES ('Test team', 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', 'blob://authority', ${userId}, ${status}, ${phone})`;
 }
 
 // A drill team (plan 37): its name says drill, and it needs no proof.

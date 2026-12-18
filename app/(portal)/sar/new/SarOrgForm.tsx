@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 import {
+  AuthorityHint,
   ContactFields,
   EMPTY_ORG_FIELDS,
   FieldError,
@@ -16,6 +17,7 @@ import {
   ProofHint,
   SERVICE_AREA_HELP,
 } from "../SarOrgFields";
+import { authorityDocRequired } from "@/lib/sar/authority-doc";
 import { defaultOperatingStatus, type OrgType } from "@/lib/sar/org-type-status";
 
 import { createSarOrgAction } from "./actions";
@@ -37,6 +39,10 @@ export function SarOrgForm({
   const fieldErrors = state && !state.ok ? state.fieldErrors : undefined;
 
   const [orgType, setOrgType] = useState<OrgType>(initialOrgType);
+  const [operatingStatus, setOperatingStatus] = useState<string>(defaultOperatingStatus(initialOrgType));
+  // The two documents share one size cap (lib/blob/proof-limits.ts).
+  const [proofBytes, setProofBytes] = useState(0);
+  const [authorityBytes, setAuthorityBytes] = useState(0);
   // A rejected submit keeps everything, the chosen file included.
   const values = {
     ...EMPTY_ORG_FIELDS,
@@ -50,7 +56,12 @@ export function SarOrgForm({
 
   return (
     <form action={formAction} onSubmit={submitWithoutReset(formAction)} className="space-y-8">
-      <OrgDetailsFields initial={values} fieldErrors={fieldErrors} onOrgTypeChange={setOrgType} />
+      <OrgDetailsFields
+        initial={values}
+        fieldErrors={fieldErrors}
+        onOrgTypeChange={setOrgType}
+        onOperatingStatusChange={setOperatingStatus}
+      />
 
       <section className="space-y-4">
         <h2 className="text-lg font-medium">Primary contact</h2>
@@ -79,7 +90,26 @@ export function SarOrgForm({
       <section className="space-y-4">
         <h2 className="text-lg font-medium">Proof of operating status</h2>
         <ProofHint orgType={orgType} />
-        <ProofDocInput required serverErrors={fieldErrors?.proofDoc} />
+        <ProofDocInput
+          required
+          serverErrors={fieldErrors?.proofDoc}
+          otherBytes={authorityBytes}
+          onBytesChange={setProofBytes}
+        />
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-lg font-medium">Proof of authority</h2>
+        <AuthorityHint orgType={orgType} operatingStatus={operatingStatus} />
+        <ProofDocInput
+          name="authorityDoc"
+          required={authorityDocRequired({ orgType, operatingStatus })}
+          ariaLabel="Proof-of-authority document"
+          missingLabel="your proof-of-authority document"
+          serverErrors={fieldErrors?.authorityDoc}
+          otherBytes={proofBytes}
+          onBytesChange={setAuthorityBytes}
+        />
       </section>
 
       <section className="space-y-3">

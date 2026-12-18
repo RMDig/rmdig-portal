@@ -101,8 +101,12 @@ function validFormData(): FormData {
   );
   fd.set("tosAccepted", "on");
   fd.set("proofDoc", new File([new Uint8Array([1, 2, 3])], "proof.pdf", { type: "application/pdf" }));
+  // A county SAR team's proof of authority is required (AvServ plan 81 D3).
+  fd.set("authorityDoc", new File([new Uint8Array([4, 5])], "resolution.pdf", { type: "application/pdf" }));
   return fd;
 }
+
+const MB = 1024 * 1024;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -148,10 +152,51 @@ describe("createSarOrgAction", () => {
     expect(uploadProofDoc).not.toHaveBeenCalled();
   });
 
+  it("refuses a county or state SAR team, or a patrol, without proof of authority, before any upload", async () => {
+    for (const [field, value] of [
+      ["operatingStatus", "county_sar"],
+      ["operatingStatus", "state_sar"],
+      ["orgType", "ski_patrol"],
+    ] as const) {
+      h.selectN = 0; // the harness answers selects by call order
+      const fd = validFormData();
+      fd.delete("authorityDoc");
+      fd.set(field, value);
+      if (value === "ski_patrol") {
+        fd.set("operatingStatus", "other");
+        fd.set("operatingStatusOther", "Paid patrol employed by the ski area");
+      }
+      const res = await createSarOrgAction(null, fd);
+      expect(res).toMatchObject({ ok: false, fieldErrors: { authorityDoc: ["Attach your proof-of-authority document."] } });
+    }
+    expect(uploadProofDoc).not.toHaveBeenCalled();
+    expect(h.inserted).toEqual([]);
+  });
+
+  it("lets other teams apply without proof of authority, storing none", async () => {
+    const fd = validFormData();
+    fd.delete("authorityDoc");
+    fd.set("operatingStatus", "volunteer_group");
+    expect(await createSarOrgAction(null, fd)).toEqual({ ok: true, orgId: "org-1" });
+    expect(uploadProofDoc).toHaveBeenCalledOnce();
+    expect(h.inserted[0]).toMatchObject({ authorityDocUrl: null });
+  });
+
+  it("refuses two documents that together pass the shared 4 MB, before any upload", async () => {
+    const fd = validFormData();
+    fd.set("proofDoc", new File([new Uint8Array(2.5 * MB)], "proof.pdf", { type: "application/pdf" }));
+    fd.set("authorityDoc", new File([new Uint8Array(2 * MB)], "letter.pdf", { type: "application/pdf" }));
+    const res = await createSarOrgAction(null, fd);
+    expect(res).toMatchObject({ ok: false, fieldErrors: { authorityDoc: [expect.stringMatching(/add up to 4\.5 MB; together they must be 4 MB or smaller/)] } });
+    expect(uploadProofDoc).not.toHaveBeenCalled();
+  });
+
   it("persists the org, writes the region, and notifies on success", async () => {
     const res = await createSarOrgAction(null, validFormData());
     expect(res).toEqual({ ok: true, orgId: "org-1" });
-    expect(uploadProofDoc).toHaveBeenCalledOnce();
+    // Proof of organization, then proof of authority.
+    expect(uploadProofDoc).toHaveBeenCalledTimes(2);
+    expect(h.inserted[0]).toMatchObject({ proofDocUrl: "https://blob.example/proof.pdf", authorityDocUrl: "https://blob.example/proof.pdf" });
     expect(setRegionGeom).toHaveBeenCalledOnce();
     expect(setRegionGeom).toHaveBeenCalledWith(
       "org-1",

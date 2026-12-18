@@ -33,9 +33,9 @@ type Org = { name?: string; isDrill: boolean; proof?: string | null; orgType?: "
 
 async function org({ name, isDrill, proof, orgType = "sar_team" }: Org): Promise<string> {
   const [row] = await sql<{ id: string }[]>`
-    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, created_by_user_id, org_type, is_drill)
+    INSERT INTO sar_orgs (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url, created_by_user_id, org_type, is_drill)
     VALUES (${name ?? (isDrill ? "AvAI Drill Team" : "San Juan SAR")}, 'Lead', 'lead@sar.org', 'county_sar',
-            ${proof === undefined ? (isDrill ? null : "blob://proof") : proof}, ${staffId}, ${orgType}, ${isDrill})
+            ${proof === undefined ? (isDrill ? null : "blob://proof") : proof}, ${isDrill ? null : "blob://authority"}, ${staffId}, ${orgType}, ${isDrill})
     RETURNING id`;
   return row!.id;
 }
