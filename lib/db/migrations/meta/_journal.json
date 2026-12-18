@@ -351,6 +351,13 @@
       "when": 1797624093971,
       "tag": "0049_sar_proof_retention_legal_holds",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797626832971,
+      "tag": "0050_sar_agreement_acceptances",
+      "breakpoints": true
     }
   ]
 }

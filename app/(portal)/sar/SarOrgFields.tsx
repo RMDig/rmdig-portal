@@ -9,9 +9,9 @@ import { authorityDocRequired } from "@/lib/sar/authority-doc";
 import {
   defaultOperatingStatus,
   isOrgType,
+  OPERATING_STATUS_LABEL,
   OPERATING_STATUSES_BY_ORG_TYPE,
   operatingStatusFitsOrgType,
-  type OperatingStatus,
   type OrgType,
 } from "@/lib/sar/org-type-status";
 
@@ -30,14 +30,6 @@ export const ORG_TYPE_OPTIONS = [
 // Which of these a type is offered, and in what order, is
 // OPERATING_STATUSES_BY_ORG_TYPE. A patrol employed by its ski area picks
 // "other" and describes itself, so its label says so.
-const OPERATING_STATUS_LABELS: Record<OperatingStatus, string> = {
-  county_sar: "County search & rescue",
-  state_sar: "State search & rescue",
-  "501c3": "501(c)(3) nonprofit",
-  nonprofit: "Other nonprofit",
-  volunteer_group: "Volunteer group",
-  other: "Other",
-};
 const PATROL_OTHER_LABEL = "Employed by the ski area, or other";
 
 export type FieldErrors = Record<string, string[] | undefined> | undefined;
@@ -143,7 +135,7 @@ export function OrgDetailsFields({
         >
           {OPERATING_STATUSES_BY_ORG_TYPE[orgType].map((value) => (
             <option key={value} value={value}>
-              {orgType === "ski_patrol" && value === "other" ? PATROL_OTHER_LABEL : OPERATING_STATUS_LABELS[value]}
+              {orgType === "ski_patrol" && value === "other" ? PATROL_OTHER_LABEL : OPERATING_STATUS_LABEL[value]}
             </option>
           ))}
         </select>

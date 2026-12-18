@@ -5,6 +5,7 @@
     { "path": "/api/cron/sar-retention", "schedule": "30 9 * * *" },
     { "path": "/api/cron/sar-proof-retention", "schedule": "45 9 * * *" },
     { "path": "/api/cron/sar-legal-hold-digest", "schedule": "15 16 * * *" },
+    { "path": "/api/cron/sar-agreement-check", "schedule": "30 15 * * *" },
     { "path": "/api/cron/avserv-checks", "schedule": "0 14 * * *" },
     { "path": "/api/cron/sar-alert-notify", "schedule": "* * * * *" },
     { "path": "/api/cron/sar-node-check", "schedule": "*/5 * * * *" },

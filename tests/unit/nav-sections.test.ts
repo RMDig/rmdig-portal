@@ -10,21 +10,22 @@ const ORG = "11111111-1111-4111-8111-111111111111";
 const labels = (tabs: Array<{ label: string }>) => tabs.map((t) => t.label);
 
 describe("teamTabs", () => {
-  it("gives admins every page: Application while under review, Service area once approved, Check-outs until the team is over, Leaving while active or leaving", () => {
-    expect(labels(teamTabs(ORG, "admin", "pending"))).toEqual(["Members", "Alerts", "Terms", "Application", "Check-outs"]);
-    expect(labels(teamTabs(ORG, "admin", "approved"))).toEqual(["Members", "Alerts", "Terms", "Service area", "Check-outs", "Leaving"]);
-    expect(labels(teamTabs(ORG, "admin", "leaving"))).toEqual(["Members", "Alerts", "Terms", "Check-outs", "Leaving"]);
-    expect(teamTabs(ORG, "admin", "leaving")[4]).toEqual({ href: `/sar/${ORG}/leave`, label: "Leaving" });
+  it("gives admins every page: Application while under review, Service area once approved, Check-outs and Agreement until the team is over, Leaving while active or leaving", () => {
+    expect(labels(teamTabs(ORG, "admin", "pending"))).toEqual(["Members", "Alerts", "Terms", "Application", "Check-outs", "Agreement"]);
+    expect(labels(teamTabs(ORG, "admin", "approved"))).toEqual(["Members", "Alerts", "Terms", "Service area", "Check-outs", "Agreement", "Leaving"]);
+    expect(labels(teamTabs(ORG, "admin", "leaving"))).toEqual(["Members", "Alerts", "Terms", "Check-outs", "Agreement", "Leaving"]);
+    expect(teamTabs(ORG, "admin", "leaving")[5]).toEqual({ href: `/sar/${ORG}/leave`, label: "Leaving" });
+    expect(teamTabs(ORG, "admin", "leaving")[4]).toEqual({ href: `/sar/${ORG}/agreement`, label: "Agreement" });
     expect(teamTabs(ORG, "admin", "approved")[3]).toEqual({ href: `/sar/${ORG}/area`, label: "Service area" });
     expect(teamTabs(ORG, "admin", "approved")[4]).toEqual({ href: `/sar/${ORG}/checkouts`, label: "Check-outs" });
-    expect(labels(teamTabs(ORG, "admin", "suspended"))).toEqual(["Members", "Alerts", "Terms", "Check-outs"]);
+    expect(labels(teamTabs(ORG, "admin", "suspended"))).toEqual(["Members", "Alerts", "Terms", "Check-outs", "Agreement"]);
     for (const past of ["rejected", "withdrawn"]) expect(labels(teamTabs(ORG, "admin", past))).toEqual(["Members", "Alerts", "Terms"]);
   });
 
   it("adds Approvals for a confirm-first team AvServ holds (plan 33 9.8), never for an open, pending or past one", () => {
     const cf = { confirmFirst: true };
-    expect(labels(teamTabs(ORG, "admin", "approved", cf))).toEqual(["Members", "Alerts", "Terms", "Service area", "Check-outs", "Approvals", "Leaving"]);
-    expect(teamTabs(ORG, "admin", "approved", cf)[5]).toEqual({ href: `/sar/${ORG}/approvals`, label: "Approvals" });
+    expect(labels(teamTabs(ORG, "admin", "approved", cf))).toEqual(["Members", "Alerts", "Terms", "Service area", "Check-outs", "Agreement", "Approvals", "Leaving"]);
+    expect(teamTabs(ORG, "admin", "approved", cf)[6]).toEqual({ href: `/sar/${ORG}/approvals`, label: "Approvals" });
     expect(labels(teamTabs(ORG, "admin", "suspended", cf))).toContain("Approvals");
     expect(labels(teamTabs(ORG, "admin", "approved"))).not.toContain("Approvals");
     for (const s of ["pending", "rejected", "withdrawn"]) expect(labels(teamTabs(ORG, "admin", s, cf))).not.toContain("Approvals");

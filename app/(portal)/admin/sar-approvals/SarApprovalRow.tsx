@@ -7,22 +7,13 @@ import { SuspendConfirm } from "@/components/sar/SuspendConfirm";
 import { TestAlertPanel } from "@/components/sar/TestAlertPanel";
 import { Button } from "@/components/ui/button";
 import type { ActivationFacts } from "@/lib/sar/activation-checklist-rules";
+import { OPERATING_STATUS_LABEL, type OperatingStatus } from "@/lib/sar/org-type-status";
 import type { TestAlertRow } from "@/lib/sar/test-alert";
 
 import { ActivationChecklist } from "./ActivationChecklist";
 import { resyncSarOrgAction, reviewSarOrgAction } from "./actions";
 import { formatMountain, formatMountainDate } from "@/lib/format/time";
 
-// Operating-status labels (value mirrors the operating_status enum). Inlined to
-// keep this client component free of the server-only db import.
-const OPERATING_STATUS_LABEL: Record<string, string> = {
-  county_sar: "County search & rescue",
-  state_sar: "State search & rescue",
-  "501c3": "501(c)(3) nonprofit",
-  nonprofit: "Other nonprofit",
-  volunteer_group: "Volunteer group",
-  other: "Other",
-};
 
 const STATUS_BADGE: Record<string, string> = {
   pending: "Pending review",
@@ -46,7 +37,7 @@ export interface PendingOrg {
   orgType: "sar_team" | "ski_patrol";
   submitterEmail: string;
   submittedAt: string; // ISO
-  operatingStatus: string;
+  operatingStatus: OperatingStatus;
   operatingStatusOther: string | null;
   /** A proof of authority is on file (AvServ plan 81 D3). */
   hasAuthorityDoc: boolean;
@@ -136,7 +127,7 @@ export function SarApprovalRow({ org }: { org: PendingOrg }) {
         <div>
           <dt className="inline font-medium text-foreground">Operating status: </dt>
           <dd className="inline">
-            {OPERATING_STATUS_LABEL[org.operatingStatus] ?? org.operatingStatus}
+            {OPERATING_STATUS_LABEL[org.operatingStatus]}
             {org.operatingStatus === "other" && org.operatingStatusOther
               ? ` — ${org.operatingStatusOther}`
               : ""}

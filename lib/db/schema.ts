@@ -690,9 +690,9 @@ export interface TestAlertNodeFact {
   emailConfirmed: boolean;
 }
 
-export interface ActivationChecklistRecord {
-  // 2: the test alert's facts per node (F2b), where 1 held "pending_avserv".
-  // No version 1 record was ever written: item 3 kept every real team pending.
+// 2: the test alert's facts per node (F2b), where 1 held "pending_avserv".
+// No version 1 record was ever written: item 3 kept every real team pending.
+export interface ActivationChecklistRecordV2 {
   version: 2;
   /** "beta_single": one reviewer, during the beta (3–5 teams). */
   reviewMode: "beta_single";
@@ -708,6 +708,24 @@ export interface ActivationChecklistRecord {
     /** The latest test (null: none sent), against the nodes configured at Approve. */
     testAlert: { requestedAt: string | null; expired: boolean; configuredNodes: string[]; nodes: TestAlertNodeFact[] };
   };
+}
+
+/** The team's acceptance of the Participation Agreement as Approve saw it. */
+export interface AgreementAcceptanceFact {
+  /** The version the portal presents; null while none is published. */
+  currentVersion: number | null;
+  /** The team's latest acceptance, of any version; null when none. */
+  accepted: { version: number; acceptedAt: string; signerName: string; signerTitle: string } | null;
+}
+
+// 3: item 5, the Participation Agreement (AvServ plan 81 P6), and its fact.
+// What Approve writes now; rows written before stay version 2.
+export interface ActivationChecklistRecord {
+  version: 3;
+  reviewMode: ActivationChecklistRecordV2["reviewMode"];
+  items: Array<{ id: ActivationChecklistRecordV2["items"][number]["id"] | "agreement"; status: "pass" | "fail"; detail: string }>;
+  answers: ActivationChecklistRecordV2["answers"];
+  facts: ActivationChecklistRecordV2["facts"] & { agreement: AgreementAcceptanceFact };
 }
 
 // Append-only audit of every SAR org status transition (submit/approve/reject/
@@ -774,6 +792,47 @@ export const sarProofDeletions = pgTable(
   (t) => [index("sar_proof_deletions_org_idx").on(t.orgId)],
 );
 
+// One row of the Participation Agreement's Schedule A as the signer saw it:
+// the team's details at acceptance (AvServ plan 81 P6; owner 2026-12-18:
+// snapshot at acceptance). Stored as shown, so the record outlives label
+// changes, and the fingerprint can be recomputed from it.
+export interface AgreementScheduleRow {
+  item: string;
+  answer: string;
+}
+
+// The team's acceptance of the SAR Team Participation Agreement (AvServ plan
+// 81 §4, D5). Accepted in the portal by an admin of the team, who types their
+// name and title. The record is append-only (migration trigger): org, account,
+// signer's name and title, Agreement version, Schedule A as shown, the sha256
+// of the whole text shown, and when. Approve and reactivate need an
+// acceptance of the current version (lib/sar/participation-agreement).
+export const sarAgreementAcceptances = pgTable(
+  "sar_agreement_acceptances",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => sarOrgs.id, { onDelete: "restrict" }),
+    // The signer's account. Null once that account is deleted; the typed name
+    // and title stay as the team's record.
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    signerName: text("signer_name").notNull(),
+    signerTitle: text("signer_title").notNull(),
+    agreementVersion: integer("agreement_version").notNull(),
+    scheduleA: jsonb("schedule_a").$type<AgreementScheduleRow[]>().notNull(),
+    // Hex SHA-256 of the UTF-8 bytes of the text shown (Agreement + Schedule A).
+    textSha256: text("text_sha256").notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("sar_agreement_acceptances_org_idx").on(t.orgId, t.acceptedAt),
+    check("sar_agreement_acceptances_signer", sql`length(btrim(${t.signerName})) > 0 AND length(btrim(${t.signerTitle})) > 0`),
+    check("sar_agreement_acceptances_sha256", sql`${t.textSha256} ~ '^[0-9a-f]{64}$'`),
+    check("sar_agreement_acceptances_version", sql`${t.agreementVersion} >= 1`),
+  ],
+);
+
 export const sarOrgStatusLog = pgTable("sar_org_status_log", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id")
@@ -789,7 +848,7 @@ export const sarOrgStatusLog = pgTable("sar_org_status_log", {
   // An approval's activation checklist (plan 33 §6.9 G2): every answer and
   // check as the approver saw it (lib/sar/activation-checklist.ts). Null for
   // every other action.
-  checklist: jsonb("checklist").$type<ActivationChecklistRecord>(),
+  checklist: jsonb("checklist").$type<ActivationChecklistRecordV2 | ActivationChecklistRecord>(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

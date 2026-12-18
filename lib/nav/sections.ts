@@ -33,6 +33,8 @@ export function teamTabs(
     ...(status === "approved" ? [{ href: `${base}/area`, label: "Service area" }] : []),
     // The team's check-out limit and each server's count (plan 33 9.7).
     ...(!isPastTeam(status) ? [{ href: `${base}/checkouts`, label: "Check-outs" }] : []),
+    // The team accepts the Participation Agreement (AvServ plan 81 §4).
+    ...(!isPastTeam(status) ? [{ href: `${base}/agreement`, label: "Agreement" }] : []),
     // A confirm-first team approves each user (plan 33 D4, 9.8).
     ...(opts.confirmFirst && !isPastTeam(status) && status !== "pending" ? [{ href: `${base}/approvals`, label: "Approvals" }] : []),
     // A team gives and undoes its own leaving notice (plan 33 §6.9).

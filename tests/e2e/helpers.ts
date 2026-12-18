@@ -140,25 +140,33 @@ export async function expectMintedCodeVisible(page: Page): Promise<void> {
 }
 
 /** Seed an APPROVED SAR org owned (admin) by `ownerEmail`, returning its id —
- *  setup for the invitation flow, which requires an approved org. Inserts the
- *  org + the owner's admin membership directly (region_geom is nullable and not
- *  needed here), so the test doesn't have to drive create → approve first. */
+ *  setup for the invitation flow, which requires an approved org. */
 export async function seedApprovedOrg(ownerEmail: string, orgName: string): Promise<string> {
+  return seedOrg(ownerEmail, orgName, "approved");
+}
+
+/** Seed a SAR org in `status`, owned (admin) by `ownerEmail`, returning its id.
+ *  Inserts the org + the owner's admin membership directly (region_geom is
+ *  nullable and not needed here), so a test doesn't have to drive create →
+ *  approve first. */
+export async function seedOrg(ownerEmail: string, orgName: string, status: "pending" | "approved"): Promise<string> {
   const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("seedApprovedOrg: DATABASE_URL is not set");
+  if (!url) throw new Error("seedOrg: DATABASE_URL is not set");
   const sql = postgres(url, { prepare: false, max: 1 });
   try {
     const [owner] = await sql<{ id: string }[]>`
       SELECT id FROM users WHERE email = ${ownerEmail} LIMIT 1
     `;
-    if (!owner) throw new Error(`seedApprovedOrg: no seeded user ${ownerEmail}`);
+    if (!owner) throw new Error(`seedOrg: no seeded user ${ownerEmail}`);
+    const approved = status === "approved";
     const [org] = await sql<{ id: string }[]>`
       INSERT INTO sar_orgs
         (name, contact_name, contact_email, operating_status, proof_doc_url, authority_doc_url,
          status, created_by_user_id, approved_at, approved_by_user_id)
       VALUES
         (${orgName}, 'E2E Owner', 'owner@sar.test', 'county_sar',
-         'https://blob.local/e2e.pdf', 'blob://authority', 'approved', ${owner.id}, now(), ${owner.id})
+         'https://blob.local/e2e.pdf', 'blob://authority', ${status}, ${owner.id},
+         ${approved ? sql`now()` : null}, ${approved ? owner.id : null})
       RETURNING id
     `;
     await sql`
