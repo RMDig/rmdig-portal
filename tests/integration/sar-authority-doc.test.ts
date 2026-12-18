@@ -30,6 +30,7 @@ if (host !== "127.0.0.1" && host !== "localhost") {
 
 const MIGRATIONS = "lib/db/migrations";
 const BEFORE = "0048_sar_authority_doc";
+const DEMO_PATROL = "d0000000-0000-4000-8000-0000000000a2"; // lib/preview-demo.ts DEMO.patrol
 
 const dbName = `authority_it_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 const admin = postgres(url, { max: 1, onnotice: () => {} });
@@ -97,6 +98,11 @@ beforeAll(async () => {
       VALUES (${`Test ${i}`}, 'Lead', 'lead@sar.org', 'county_sar', 'blob://proof', ${userId}, 'rejected') RETURNING id`;
     preexisting.push(row!.id);
   }
+  // The preview demo patrol, seeded approved before the field existed.
+  await sql`
+    INSERT INTO sar_orgs (id, name, contact_name, contact_email, operating_status, org_type, proof_doc_url, created_by_user_id, status)
+    VALUES (${DEMO_PATROL}, 'Demo Ski Patrol (sample, not a real patrol)', 'Lead', 'lead@sar.org', 'volunteer_group', 'ski_patrol',
+            'https://example.invalid/preview-demo-proof.pdf', ${userId}, 'approved')`;
 
   await migrate(drizzle(sql), { migrationsFolder: MIGRATIONS });
 }, 60_000);
@@ -109,6 +115,11 @@ afterAll(async () => {
 });
 
 describe("sar_orgs_authority_when_required (Postgres)", () => {
+  it("gives the preview demo patrol its placeholder, so preview databases migrate", async () => {
+    const [row] = await sql<{ url: string | null }[]>`SELECT authority_doc_url AS url FROM sar_orgs WHERE id = ${DEMO_PATROL}`;
+    expect(row!.url).toBe("https://example.invalid/preview-demo-authority.pdf");
+  });
+
   it("applies over rejected county SAR applications that have no proof of authority, and keeps them", async () => {
     const rows = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM sar_orgs WHERE id = ANY(${preexisting}) AND authority_doc_url IS NULL`;
     expect(rows[0]!.n).toBe(3);

@@ -1,4 +1,10 @@
 ALTER TABLE "sar_orgs" ADD COLUMN "authority_doc_url" text;--> statement-breakpoint
+-- The preview demo patrol (lib/preview-demo.ts, fixed id) was seeded approved
+-- before this field existed, and the seed never updates a row. Give it the
+-- placeholder the seed now writes, so preview databases migrate. No real org
+-- has this id: on production this updates nothing.
+UPDATE "sar_orgs" SET "authority_doc_url" = 'https://example.invalid/preview-demo-authority.pdf'
+  WHERE "id" = 'd0000000-0000-4000-8000-0000000000a2';--> statement-breakpoint
 -- Whether an org's status is final (rejected or withdrawn). Compares the
 -- status as text: 'withdrawn' was added by ADD VALUE (0020), and a fresh
 -- database applies every migration in one transaction, where Postgres refuses
