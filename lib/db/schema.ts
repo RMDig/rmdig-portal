@@ -565,9 +565,11 @@ export const sarOrgs = pgTable("sar_orgs", {
     // rejected or withdrawn: such an org receives nothing, and the three test
     // applications rejected in 2026-10 predate the field. No path reopens a
     // rejected application, so the rule can't be dodged by reopening one.
+    // sar_org_status_final() is defined in migration 0048 (enum-safe on a
+    // fresh database, as sar_org_holds_phone in 0025).
     check(
       "sar_orgs_authority_when_required",
-      sql`${t.isDrill} OR ${t.authorityDocUrl} IS NOT NULL OR ${t.status} IN ('rejected', 'withdrawn') OR NOT (${t.operatingStatus} IN ('county_sar', 'state_sar') OR ${t.orgType} = 'ski_patrol')`,
+      sql`${t.isDrill} OR ${t.authorityDocUrl} IS NOT NULL OR sar_org_status_final(${t.status}) OR NOT (${t.operatingStatus} IN ('county_sar', 'state_sar') OR ${t.orgType} = 'ski_patrol')`,
     ),
     // AvServ refuses any other drill team (422 drill_team_invalid), so the
     // portal refuses it first: SAR type, and "drill" in the name.

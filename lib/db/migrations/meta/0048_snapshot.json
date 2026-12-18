@@ -3936,7 +3936,7 @@
         },
         "sar_orgs_authority_when_required": {
           "name": "sar_orgs_authority_when_required",
-          "value": "\"sar_orgs\".\"is_drill\" OR \"sar_orgs\".\"authority_doc_url\" IS NOT NULL OR \"sar_orgs\".\"status\" IN ('rejected', 'withdrawn') OR NOT (\"sar_orgs\".\"operating_status\" IN ('county_sar', 'state_sar') OR \"sar_orgs\".\"org_type\" = 'ski_patrol')"
+          "value": "\"sar_orgs\".\"is_drill\" OR \"sar_orgs\".\"authority_doc_url\" IS NOT NULL OR sar_org_status_final(\"sar_orgs\".\"status\") OR NOT (\"sar_orgs\".\"operating_status\" IN ('county_sar', 'state_sar') OR \"sar_orgs\".\"org_type\" = 'ski_patrol')"
         },
         "sar_orgs_drill_shape": {
           "name": "sar_orgs_drill_shape",
