@@ -23,14 +23,14 @@ export const DESIGNATION_NOTICE =
  * alt text, so a wording change there means a new screenshot and this string
  * in the same release.
  */
-// Restored 2026-10-11 (owner decision, reversing the 2026-10-07 narrowing,
-// beta plan D4; AvServ plan 38a §0 item 2): the line names automatic accident
-// alerts again, shipped with AvApp #259 and its regenerated screenshot.
-// Wording pending counsel.
+// Matches the live campaign CPJ5TC8 (owner decision 2026-12-17; AvApp #601):
+// its message purposes don't include accident alerts, and nothing sends them.
+// ", including automatic accident alerts" comes back only once AvServ plan
+// 38a's re-filing is approved, in the same release as AvApp and a new
+// screenshot. Wording pending counsel.
 export const CONTACT_SMS_DISCLOSURE =
-  "They'll get texts from AvAI about your trips, missed check-ins and emergencies, " +
-  "including automatic accident alerts. Msg frequency varies. Msg & data rates may apply. " +
-  "They can reply STOP to opt out.";
+  "They'll get texts from AvAI about your trips, missed check-ins and emergencies. " +
+  "Msg frequency varies. Msg & data rates may apply. They can reply STOP to opt out.";
 
 /** The Add Contact checkbox label, twin of AvApp kContactPermissionAttestation. */
 export const CONTACT_PERMISSION_ATTESTATION =
