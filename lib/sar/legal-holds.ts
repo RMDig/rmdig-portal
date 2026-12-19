@@ -1,10 +1,10 @@
-import { asc, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { asc, countDistinct, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { staffEmails } from "../auth/staff-recipients";
 import { db } from "../db";
-import { legalHoldKind, sarLegalHolds, sarOrgs, users } from "../db/schema";
+import { legalHoldKind, sarErasureHeldCopies, sarLegalHolds, sarOrgs, users } from "../db/schema";
 import { portalUrl } from "../email/links";
 import { formatMountainDate } from "../format/time";
 import { sendLegalHoldsStaffEmail } from "../email/send";
@@ -82,6 +82,17 @@ export async function openLegalHolds(): Promise<LegalHoldRow[]> {
 
 export async function recentlyReleasedLegalHolds(limit = 20): Promise<LegalHoldRow[]> {
   return holdsQuery().where(isNotNull(sarLegalHolds.releasedAt)).orderBy(desc(sarLegalHolds.releasedAt)).limit(limit);
+}
+
+/** For each org, how many deletion requests' copies its erasure hold keeps
+ *  (sar_erasure_held_copies not yet deleted): what a release deletes. */
+export async function erasureHeldRequestCounts(): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ orgId: sarErasureHeldCopies.orgId, requests: countDistinct(sarErasureHeldCopies.requestId) })
+    .from(sarErasureHeldCopies)
+    .where(isNull(sarErasureHeldCopies.deletedAt))
+    .groupBy(sarErasureHeldCopies.orgId);
+  return new Map(rows.map((r) => [r.orgId, r.requests]));
 }
 
 /** Every org a hold can be set on: any real org, whatever its status (a

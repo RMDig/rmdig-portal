@@ -1,8 +1,8 @@
-import { sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { deleteProofDoc } from "../blob/upload";
 import { db } from "../db";
-import { sarProofDeletions } from "../db/schema";
+import { sarProofDeletions, sarReplacedProofFiles } from "../db/schema";
 import { logger } from "../logger";
 import { reportError, reportProblem } from "../report-error";
 
@@ -18,6 +18,10 @@ import { reportError, reportProblem } from "../report-error";
 // sar_proof_deletions row per file. An org under a retention hold is skipped
 // and counted. A failed Blob delete is counted and retried the next day, and
 // pages once it has been failing for PAGE_AFTER_DAYS: never skipped quietly.
+//
+// The same run deletes each file a resubmission replaced (recorded by
+// migration 0052's trigger in sar_replaced_proof_files): it's no longer the
+// proof on file, so nothing keeps it, unless the org is under a retention hold.
 
 export const KEEP_YEARS = { rejected: 1, withdrawn: 3 } as const;
 export const PAGE_AFTER_DAYS = 3;
@@ -185,4 +189,85 @@ async function recordFailure(row: ProofRetentionRow, now: Date, err: unknown): P
     logger.error({ event: "sar.proof_retention.delete_failed", orgId: row.id, failingSince: since.toISOString(), err });
   }
   return { ok: false, paged: page };
+}
+
+export interface ReplacedProofSummary {
+  /** Replaced files not yet deleted, held or not. */
+  pending: number;
+  deleted: number;
+  /** The org is under a retention hold: kept. */
+  heldSkipped: number;
+  /** A Blob delete or its record failed: retried tomorrow. */
+  failed: number;
+  /** Of those, failing for PAGE_AFTER_DAYS or more: paged. */
+  paged: number;
+}
+
+interface ReplacedRow {
+  id: string;
+  orgId: string;
+  file: "organization" | "authority";
+  url: string;
+  replacedAt: Date;
+  failingSince: Date | null;
+  held: boolean;
+}
+
+export async function runReplacedProofDeletion(now: Date): Promise<ReplacedProofSummary> {
+  const rows = (await db.execute(sql`
+    SELECT f.id, f.org_id AS "orgId", f.file, f.url, f.replaced_at AS "replacedAt", f.delete_failing_since AS "failingSince",
+           EXISTS (SELECT 1 FROM sar_legal_holds h WHERE h.org_id = f.org_id AND h.kind = 'retention' AND h.released_at IS NULL) AS held
+    FROM sar_replaced_proof_files f
+    WHERE f.deleted_at IS NULL
+    ORDER BY f.replaced_at`)) as unknown as Array<Omit<ReplacedRow, "replacedAt" | "failingSince"> & { replacedAt: Date | string; failingSince: Date | string | null }>;
+
+  const summary: ReplacedProofSummary = { pending: rows.length, deleted: 0, heldSkipped: 0, failed: 0, paged: 0 };
+  for (const raw of rows) {
+    const row: ReplacedRow = { ...raw, replacedAt: toDate(raw.replacedAt)!, failingSince: toDate(raw.failingSince) };
+    // Re-read the hold just before deleting: one set since the read must win.
+    if (row.held || (await retentionHeld(row.orgId))) {
+      summary.heldSkipped++;
+      continue;
+    }
+    const outcome = await deleteReplaced(row, now);
+    if (outcome.ok) summary.deleted++;
+    else {
+      summary.failed++;
+      if (outcome.paged) summary.paged++;
+    }
+  }
+  if (summary.heldSkipped > 0) logger.info({ event: "sar.proof_retention.replaced_held_skipped", count: summary.heldSkipped });
+  return summary;
+}
+
+async function deleteReplaced(row: ReplacedRow, now: Date): Promise<{ ok: true } | { ok: false; paged: boolean }> {
+  try {
+    await deleteProofDoc(row.url);
+    await db.transaction(async (tx) => {
+      await tx
+        .update(sarReplacedProofFiles)
+        .set({ deletedAt: now, deleteFailingSince: null })
+        .where(and(eq(sarReplacedProofFiles.id, row.id), isNull(sarReplacedProofFiles.deletedAt)));
+      await tx.insert(sarProofDeletions).values({ orgId: row.orgId, file: row.file, reason: "replaced", clockStartedAt: row.replacedAt, deletedAt: now });
+    });
+  } catch (err) {
+    // A failed record after a good delete is retried the same way: deleting a
+    // file that's already gone succeeds (deleteProofDoc).
+    const since = row.failingSince ?? now;
+    try {
+      await db
+        .update(sarReplacedProofFiles)
+        .set({ deleteFailingSince: since, deleteFailures: sql`${sarReplacedProofFiles.deleteFailures} + 1` })
+        .where(eq(sarReplacedProofFiles.id, row.id));
+    } catch (writeErr) {
+      reportError("sar.proof_retention.replaced_failure_not_recorded", writeErr, { orgId: row.orgId, replacedId: row.id });
+    }
+    const page = now.getTime() - since.getTime() >= PAGE_AFTER_DAYS * DAY_MS;
+    const context = { orgId: row.orgId, replacedId: row.id, file: row.file, failingSince: since.toISOString() };
+    if (page) reportError("sar.proof_retention.replaced_delete_failing", err, { ...context, days: PAGE_AFTER_DAYS });
+    else logger.error({ event: "sar.proof_retention.replaced_delete_failed", ...context, err });
+    return { ok: false, paged: page };
+  }
+  logger.info({ event: "sar.proof_retention.deleted", orgId: row.orgId, file: row.file, reason: "replaced" });
+  return { ok: true };
 }

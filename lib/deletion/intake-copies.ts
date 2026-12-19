@@ -4,7 +4,7 @@ import type { PgColumn } from "drizzle-orm/pg-core";
 import { readShareLog, type ShareLogResult } from "../avserv/share-log";
 import { avservNodes } from "../avserv/sar-teams";
 import { db } from "../db";
-import { sarAlertAcks, sarApprovalDecisions, sarIntakeMessages, sarLegalHolds, sarOrgs } from "../db/schema";
+import { sarAlertAcks, sarApprovalDecisions, sarErasureHeldCopies, sarIntakeMessages, sarLegalHolds, sarOrgs } from "../db/schema";
 import { logger } from "../logger";
 
 // An erasure reaches the portal's copies of the account's data (plan 33
@@ -28,7 +28,9 @@ import { logger } from "../logger";
 //
 // A team under an erasure hold (sar_legal_holds, AvServ plan 81 D4) keeps its
 // copies: they're left, counted, and named in the completion note, so the
-// record of the request says what was kept and why.
+// record of the request says what was kept and why. Each kept copy is also
+// written to sar_erasure_held_copies, and releasing the hold deletes them
+// (deleteReleasedHoldCopies): the request is usually completed by then.
 
 export interface AlertKey {
   orgId: string;
@@ -107,57 +109,105 @@ export async function deleteIntakeCopies(accountId: string, requestId: string): 
     return { status: "error", error: "No AvAI server answered for the share log, so the portal's copies weren't found. Re-check the status to try again." };
   }
 
-  // Teams under an erasure hold keep their copies.
+  // Teams under an erasure hold keep their copies. The holds are read inside
+  // the transaction and locked (FOR SHARE): a release waits for this to
+  // commit, then deletes what it recorded, so no kept copy outlives its hold.
   const teamIds = [...new Set([...found.alerts, ...found.acceptances].map((k) => k.orgId))];
-  const heldTeams = teamIds.length
-    ? await db
-        .select({ orgId: sarLegalHolds.orgId, name: sarOrgs.name })
-        .from(sarLegalHolds)
-        .innerJoin(sarOrgs, eq(sarOrgs.id, sarLegalHolds.orgId))
-        .where(and(inArray(sarLegalHolds.orgId, teamIds), eq(sarLegalHolds.kind, "erasure"), isNull(sarLegalHolds.releasedAt)))
-    : [];
-  const heldIds = new Set(heldTeams.map((t) => t.orgId));
-  const alerts = found.alerts.filter((k) => !heldIds.has(k.orgId));
-  const acceptances = found.acceptances.filter((k) => !heldIds.has(k.orgId));
-  const held = heldTeams.map((t) => ({
-    orgId: t.orgId,
-    name: t.name,
-    alerts: found.alerts.filter((k) => k.orgId === t.orgId).length,
-    acceptances: found.acceptances.filter((k) => k.orgId === t.orgId).length,
-  }));
-  for (const h of held) logger.warn({ event: "deletion.intake_copies.held", requestId, orgId: h.orgId, alerts: h.alerts, acceptances: h.acceptances });
-
-  // Each OR list is narrowed by team first, so it only filters a few rows.
-  const match = <K extends { orgId: string }>(keys: K[], orgId: PgColumn, id: PgColumn, idOf: (k: K) => string) =>
-    and(inArray(orgId, [...new Set(keys.map((k) => k.orgId))]), or(...keys.map((k) => and(eq(orgId, k.orgId), eq(id, idOf(k))))));
-  const { messagesDeleted, acksDeleted, decisionsDeleted } = await db.transaction(async (tx) => {
-    let messagesDeleted = 0;
-    let acksDeleted = 0;
-    let decisionsDeleted = 0;
-    if (alerts.length) {
-      const m = await tx
-        .delete(sarIntakeMessages)
-        .where(match(alerts, sarIntakeMessages.orgId, sarIntakeMessages.alertId, (k) => k.alertId))
-        .returning({ id: sarIntakeMessages.messageId });
-      const a = await tx
-        .delete(sarAlertAcks)
-        .where(match(alerts, sarAlertAcks.orgId, sarAlertAcks.alertId, (k) => k.alertId))
-        .returning({ id: sarAlertAcks.alertId });
-      messagesDeleted = m.length;
-      acksDeleted = a.length;
-    }
-    if (acceptances.length) {
-      const d = await tx
-        .delete(sarApprovalDecisions)
-        .where(match(acceptances, sarApprovalDecisions.orgId, sarApprovalDecisions.acceptanceId, (k) => k.acceptanceId))
-        .returning({ id: sarApprovalDecisions.id });
-      decisionsDeleted = d.length;
-    }
-    return { messagesDeleted, acksDeleted, decisionsDeleted };
+  const { held, alerts, messagesDeleted, acksDeleted, decisionsDeleted } = await db.transaction(async (tx) => {
+    const heldTeams = teamIds.length
+      ? await tx
+          .select({ orgId: sarLegalHolds.orgId, name: sarOrgs.name })
+          .from(sarLegalHolds)
+          .innerJoin(sarOrgs, eq(sarOrgs.id, sarLegalHolds.orgId))
+          .where(and(inArray(sarLegalHolds.orgId, teamIds), eq(sarLegalHolds.kind, "erasure"), isNull(sarLegalHolds.releasedAt)))
+          .for("share", { of: sarLegalHolds })
+      : [];
+    const heldIds = new Set(heldTeams.map((t) => t.orgId));
+    const keptRows = [
+      ...found.alerts.filter((k) => heldIds.has(k.orgId)).map((k) => ({ requestId, orgId: k.orgId, kind: "alert" as const, copyKey: k.alertId })),
+      ...found.acceptances.filter((k) => heldIds.has(k.orgId)).map((k) => ({ requestId, orgId: k.orgId, kind: "acceptance" as const, copyKey: k.acceptanceId })),
+    ];
+    // A re-check writes the same rows again: the unique key makes it a no-op.
+    if (keptRows.length) await tx.insert(sarErasureHeldCopies).values(keptRows).onConflictDoNothing();
+    const alerts = found.alerts.filter((k) => !heldIds.has(k.orgId));
+    const deleted = await deleteCopies(
+      tx,
+      alerts,
+      found.acceptances.filter((k) => !heldIds.has(k.orgId)),
+    );
+    const held = heldTeams.map((t) => ({
+      orgId: t.orgId,
+      name: t.name,
+      alerts: found.alerts.filter((k) => k.orgId === t.orgId).length,
+      acceptances: found.acceptances.filter((k) => k.orgId === t.orgId).length,
+    }));
+    return { held, alerts, ...deleted };
   });
+  for (const h of held) logger.warn({ event: "deletion.intake_copies.held", requestId, orgId: h.orgId, alerts: h.alerts, acceptances: h.acceptances });
   const status = unavailable.length ? "incomplete" : "complete";
   logger.info({ event: "deletion.intake_copies.deleted", requestId, status, alerts: alerts.length, messagesDeleted, acksDeleted, decisionsDeleted, held: held.length });
   return { status, alerts: alerts.length, messagesDeleted, acksDeleted, decisionsDeleted, unavailable, held };
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+interface CopiesDeleted {
+  messagesDeleted: number;
+  acksDeleted: number;
+  decisionsDeleted: number;
+}
+
+/** Delete the intake messages and acks of each alert, and the approval
+ *  decision on each acceptance, by team. */
+async function deleteCopies(tx: Tx, alerts: AlertKey[], acceptances: AcceptanceKey[]): Promise<CopiesDeleted> {
+  // Each OR list is narrowed by team first, so it only filters a few rows.
+  const match = <K extends { orgId: string }>(keys: K[], orgId: PgColumn, id: PgColumn, idOf: (k: K) => string) =>
+    and(inArray(orgId, [...new Set(keys.map((k) => k.orgId))]), or(...keys.map((k) => and(eq(orgId, k.orgId), eq(id, idOf(k))))));
+  let messagesDeleted = 0;
+  let acksDeleted = 0;
+  let decisionsDeleted = 0;
+  if (alerts.length) {
+    const m = await tx
+      .delete(sarIntakeMessages)
+      .where(match(alerts, sarIntakeMessages.orgId, sarIntakeMessages.alertId, (k) => k.alertId))
+      .returning({ id: sarIntakeMessages.messageId });
+    const a = await tx
+      .delete(sarAlertAcks)
+      .where(match(alerts, sarAlertAcks.orgId, sarAlertAcks.alertId, (k) => k.alertId))
+      .returning({ id: sarAlertAcks.alertId });
+    messagesDeleted = m.length;
+    acksDeleted = a.length;
+  }
+  if (acceptances.length) {
+    const d = await tx
+      .delete(sarApprovalDecisions)
+      .where(match(acceptances, sarApprovalDecisions.orgId, sarApprovalDecisions.acceptanceId, (k) => k.acceptanceId))
+      .returning({ id: sarApprovalDecisions.id });
+    decisionsDeleted = d.length;
+  }
+  return { messagesDeleted, acksDeleted, decisionsDeleted };
+}
+
+export interface ReleasedHoldCopies extends CopiesDeleted {
+  /** Deletion requests whose kept copies went. */
+  requests: number;
+}
+
+/** Releasing a team's erasure hold: delete every copy it kept for a deletion
+ *  request, and stamp the rows. Runs in the release's own transaction, so the
+ *  hold can't end with its copies still here. */
+export async function deleteReleasedHoldCopies(tx: Tx, orgId: string, now: Date): Promise<ReleasedHoldCopies> {
+  const kept = await tx
+    .update(sarErasureHeldCopies)
+    .set({ deletedAt: now })
+    .where(and(eq(sarErasureHeldCopies.orgId, orgId), isNull(sarErasureHeldCopies.deletedAt)))
+    .returning({ requestId: sarErasureHeldCopies.requestId, kind: sarErasureHeldCopies.kind, copyKey: sarErasureHeldCopies.copyKey });
+  const alerts = kept.filter((k) => k.kind === "alert").map((k) => ({ orgId, alertId: k.copyKey }));
+  const acceptances = kept.filter((k) => k.kind === "acceptance").map((k) => ({ orgId, acceptanceId: k.copyKey }));
+  // The same key can be kept for two requests: delete it once.
+  const unique = <T,>(xs: T[], key: (x: T) => string) => [...new Map(xs.map((x) => [key(x), x])).values()];
+  const deleted = await deleteCopies(tx, unique(alerts, (a) => a.alertId), unique(acceptances, (a) => a.acceptanceId));
+  return { ...deleted, requests: new Set(kept.map((k) => k.requestId)).size };
 }
 
 const n = (count: number, what: string) => `${count} ${what}${count === 1 ? "" : "s"}`;

@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Legal-hold actions (AvServ plan 81 D4): rmdig_admin only, validated, both
 // kinds set in one transaction, a duplicate open hold refused by name, and a
-// release written once.
+// release written once; releasing an erasure hold deletes what it kept, in
+// the release's transaction (tests/integration/intake-copies.test.ts runs it).
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const HOLD = "22222222-2222-4222-8222-222222222222";
@@ -17,6 +18,7 @@ const h = vi.hoisted(() => ({
   updateReturns: [{ orgId: "o", kind: "retention" }] as unknown[],
   updateError: null as unknown,
   revalidatePath: vi.fn(),
+  releaseCopies: vi.fn(),
   log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
@@ -24,6 +26,7 @@ vi.mock("@/lib/auth/portal-actor", () => ({ portalActor: () => Promise.resolve(h
 vi.mock("@/lib/auth/roles", () => ({ hasPlatformRole: (_id: string, role: string) => Promise.resolve(role === "rmdig_admin" && h.isAdmin) }));
 vi.mock("@/lib/logger", () => ({ logger: h.log }));
 vi.mock("next/cache", () => ({ revalidatePath: h.revalidatePath }));
+vi.mock("@/lib/deletion/intake-copies", () => ({ deleteReleasedHoldCopies: h.releaseCopies }));
 vi.mock("@/lib/db", () => {
   const db = {
     select: () => ({ from: () => ({ where: () => ({ limit: () => Promise.resolve(h.org) }) }) }),
@@ -74,6 +77,7 @@ beforeEach(() => {
   h.updates = [];
   h.updateReturns = [{ orgId: ORG, kind: "retention" }];
   h.updateError = null;
+  h.releaseCopies.mockResolvedValue({ requests: 0, messagesDeleted: 0, acksDeleted: 0, decisionsDeleted: 0 });
 });
 
 describe("setLegalHoldAction", () => {
@@ -121,6 +125,33 @@ describe("releaseLegalHoldAction", () => {
     expect(await releaseLegalHoldAction(null, form(RELEASE))).toMatchObject({ ok: true });
     expect(h.updates).toEqual([{ releasedAt: expect.any(Date), releasedByUserId: "admin-1", releaseReason: "Counsel: matter closed" }]);
     expect(h.log.info).toHaveBeenCalledWith(expect.objectContaining({ event: "sar.legal_hold.released", holdId: HOLD }));
+  });
+
+  it("leaves the deletion copies alone when a retention hold is released", async () => {
+    expect(await releaseLegalHoldAction(null, form(RELEASE))).toEqual({ ok: true, message: "Released. Scheduled deletion resumes for what this hold kept." });
+    expect(h.releaseCopies).not.toHaveBeenCalled();
+  });
+
+  it("deletes what an erasure hold kept, with the release, and says what went", async () => {
+    h.updateReturns = [{ orgId: ORG, kind: "erasure" }];
+    h.releaseCopies.mockResolvedValue({ requests: 2, messagesDeleted: 3, acksDeleted: 1, decisionsDeleted: 0 });
+    expect(await releaseLegalHoldAction(null, form(RELEASE))).toEqual({
+      ok: true,
+      message: "Released. Deleted what this hold kept for 2 deletion requests: 3 intake messages, 1 ack and 0 approval decisions.",
+    });
+    const { releasedAt } = h.updates[0] as { releasedAt: Date };
+    expect(h.releaseCopies).toHaveBeenCalledWith(expect.anything(), ORG, releasedAt);
+    expect(h.log.info).toHaveBeenCalledWith(expect.objectContaining({ event: "sar.legal_hold.released", kind: "erasure", requests: 2, messagesDeleted: 3 }));
+
+    h.releaseCopies.mockResolvedValue({ requests: 0, messagesDeleted: 0, acksDeleted: 0, decisionsDeleted: 0 });
+    expect(await releaseLegalHoldAction(null, form(RELEASE))).toEqual({ ok: true, message: "Released. No deletion request's copies were kept under this hold." });
+  });
+
+  it("fails the release, loud, when the kept copies can't be deleted", async () => {
+    h.updateReturns = [{ orgId: ORG, kind: "erasure" }];
+    h.releaseCopies.mockRejectedValue(new Error("db down"));
+    expect(await releaseLegalHoldAction(null, form(RELEASE))).toEqual({ ok: false, error: "Couldn't release the hold. Try again." });
+    expect(h.log.error).toHaveBeenCalledWith(expect.objectContaining({ event: "sar.legal_hold.release_failed" }));
   });
 
   it("refuses a non-admin, a missing reason, and a hold already released", async () => {

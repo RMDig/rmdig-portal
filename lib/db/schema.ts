@@ -772,9 +772,11 @@ export const sarLegalHolds = pgTable(
 );
 
 // Each proof file the retention job deleted (plan 81 §3: "logged with org,
-// file and reason"). Append-only (migration 0049's trigger).
+// file and reason"). Append-only (migration 0049's trigger). `replaced`: a
+// file a resubmission replaced (sar_replaced_proof_files); its clock is the
+// replacement.
 export const proofFile = pgEnum("proof_file", ["organization", "authority"]);
-export const proofDeletionReason = pgEnum("proof_deletion_reason", ["rejected", "agreement_ended"]);
+export const proofDeletionReason = pgEnum("proof_deletion_reason", ["rejected", "agreement_ended", "replaced"]);
 
 export const sarProofDeletions = pgTable(
   "sar_proof_deletions",
@@ -790,6 +792,32 @@ export const sarProofDeletions = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index("sar_proof_deletions_org_idx").on(t.orgId)],
+);
+
+// A proof file a resubmission replaced, so it's no longer the one on file.
+// Migration 0052's trigger on sar_orgs writes a row whenever a file URL
+// changes to another, so no path can leave the old file behind in Blob. The
+// daily retention job deletes it (lib/sar/proof-retention.ts) unless the org
+// is under a retention hold, then stamps deleted_at and writes the
+// sar_proof_deletions row. A failed delete is retried daily and pages after 3.
+export const sarReplacedProofFiles = pgTable(
+  "sar_replaced_proof_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => sarOrgs.id, { onDelete: "restrict" }),
+    file: proofFile("file").notNull(),
+    url: text("url").notNull(),
+    replacedAt: timestamp("replaced_at", { withTimezone: true }).defaultNow().notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deleteFailingSince: timestamp("delete_failing_since", { withTimezone: true }),
+    deleteFailures: integer("delete_failures").default(0).notNull(),
+  },
+  (t) => [
+    index("sar_replaced_proof_files_pending_idx").on(t.replacedAt).where(sql`deleted_at IS NULL`),
+    index("sar_replaced_proof_files_org_idx").on(t.orgId),
+  ],
 );
 
 // One row of the Participation Agreement's Schedule A as the signer saw it:
@@ -1296,6 +1324,36 @@ export const deletionRequests = pgTable(
   (t) => [
     index("deletion_requests_status_idx").on(t.status),
     index("deletion_requests_email_idx").on(t.email),
+  ],
+);
+
+// The portal's copies of an erased account's data that a team's erasure hold
+// kept (lib/deletion/intake-copies.ts; AvServ plan 81 D4): one row per alert
+// or approval request, written when the copies are kept. Releasing the hold
+// deletes them in the same transaction as the release and stamps deleted_at,
+// so a request completed while the hold was open still ends with its copies
+// gone. The keys are AvServ's opaque ids, kept as the record of what went.
+export const sarErasureHeldCopies = pgTable(
+  "sar_erasure_held_copies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    requestId: uuid("request_id")
+      .notNull()
+      .references(() => deletionRequests.id, { onDelete: "restrict" }),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => sarOrgs.id, { onDelete: "restrict" }),
+    // alert: an intake alert id (its messages and acks); acceptance: an
+    // approval request's acceptance id (its decision).
+    kind: text("kind", { enum: ["alert", "acceptance"] }).notNull(),
+    copyKey: text("copy_key").notNull(),
+    keptAt: timestamp("kept_at", { withTimezone: true }).defaultNow().notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("sar_erasure_held_copies_key").on(t.requestId, t.orgId, t.kind, t.copyKey),
+    index("sar_erasure_held_copies_pending_idx").on(t.orgId).where(sql`deleted_at IS NULL`),
+    check("sar_erasure_held_copies_kind", sql`${t.kind} IN ('alert', 'acceptance')`),
   ],
 );
 
