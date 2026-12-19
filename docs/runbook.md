@@ -178,6 +178,15 @@ resubmitted application emails every SAR approver with a link to its row.
    governing body, or a letter from its sheriff's office or another responsible
    official) and for a ski patrol (its ski area's consent letter). Check it
    names this organization and comes from that body. Other teams may add one.
+   The row also shows the **applicant's role** and their **declaration**
+   (AvServ plan 81, Application Part 2): who ticked it, when, on submit or
+   resubmit, and the wording as ticked. Every submit and resubmit records one
+   in `sar_application_declarations`, which never changes or deletes a row.
+   An org that applied before 2026-12 shows "Not recorded". Check the role
+   fits someone who can apply for this organization; ask on the call-back if
+   it doesn't. A change to the declaration's wording is a new version in
+   `lib/sar/application-declaration.ts` (counsel's text replaces version 1 in
+   plan 81 P7).
 4. **Ski-area patrols:** before approving, call the ski area on a number you find
    yourself (its website or a directory listing), never one from the application,
    and confirm the patrol and its contact person (AvApp doc 36 §9.3). Note the

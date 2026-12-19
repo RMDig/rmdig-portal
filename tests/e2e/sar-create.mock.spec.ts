@@ -17,6 +17,21 @@ test.skip(
 /** Read a SAR org's status straight from the DB to prove the create transaction
  *  persisted — not just that the UI navigated. Own short-lived connection (the
  *  app's lib/db pulls in strict env we don't want in-process here). */
+async function declarationByOrgName(name: string) {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("declarationByOrgName: DATABASE_URL is not set");
+  const sql = postgres(url, { prepare: false, max: 1 });
+  try {
+    const rows = await sql<{ occasion: string; applicant_role: string; declaration_version: number }[]>`
+      SELECT d.occasion, d.applicant_role, d.declaration_version
+      FROM sar_application_declarations d JOIN sar_orgs o ON o.id = d.org_id
+      WHERE o.name = ${name}`;
+    return rows.length === 1 ? { ...rows[0] } : rows;
+  } finally {
+    await sql.end();
+  }
+}
+
 async function orgStatusByName(name: string): Promise<string | null> {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("orgStatusByName: DATABASE_URL is not set");
@@ -104,7 +119,8 @@ test.describe("SAR org creation (mock)", () => {
       mimeType: "application/pdf",
       buffer: Buffer.from("%PDF-1.4 e2e authority"),
     });
-    await page.locator('input[name="tosAccepted"]').check();
+    await page.getByLabel("Your role in the organization").fill("Team leader");
+    await page.locator('input[name="declaration1"]').check();
 
     // Submitted with no service area: the plain-words error shows, and nothing
     // else is lost, the chosen document included (a file input can't be
@@ -115,6 +131,8 @@ test.describe("SAR org creation (mock)", () => {
     await expect(page.getByText("resolution.pdf")).toBeVisible();
     expect(await proofInput.evaluate((el) => (el as HTMLInputElement).files?.length ?? 0)).toBe(1);
     await expect(page.getByLabel("Organization name")).toHaveValue(orgName);
+    await expect(page.getByLabel("Your role in the organization")).toHaveValue("Team leader");
+    await expect(page.locator('input[name="declaration1"]')).toBeChecked();
 
     await enterServiceArea(page);
     await page.getByRole("button", { name: /submit application/i }).click();
@@ -131,5 +149,7 @@ test.describe("SAR org creation (mock)", () => {
         message: "createSarOrgAction should have inserted a pending sar_orgs row",
       })
       .toBe("pending");
+    // With the applicant's role and the declaration as shown (AvServ plan 81).
+    expect(await declarationByOrgName(orgName)).toEqual({ occasion: "submitted", applicant_role: "Team leader", declaration_version: 1 });
   });
 });

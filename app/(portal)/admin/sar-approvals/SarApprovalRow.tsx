@@ -7,6 +7,7 @@ import { SuspendConfirm } from "@/components/sar/SuspendConfirm";
 import { TestAlertPanel } from "@/components/sar/TestAlertPanel";
 import { Button } from "@/components/ui/button";
 import type { ActivationFacts } from "@/lib/sar/activation-checklist-rules";
+import type { DeclarationFact } from "@/lib/sar/declarations";
 import { OPERATING_STATUS_LABEL, type OperatingStatus } from "@/lib/sar/org-type-status";
 import type { TestAlertRow } from "@/lib/sar/test-alert";
 
@@ -54,6 +55,9 @@ export interface PendingOrg {
   activation: ActivationFacts | null;
   /** A pending team's latest test alert, one row per node; null otherwise. */
   testAlert: TestAlertRow[] | null;
+  /** The latest applicant's role and declaration (AvServ plan 81, Application
+   *  Part 2); null for an org that applied before they were recorded. */
+  declaration: DeclarationFact | null;
 }
 
 // One small form per lifecycle action (approved/leaving/suspended orgs).
@@ -169,6 +173,7 @@ export function SarApprovalRow({ org }: { org: PendingOrg }) {
             )}
           </dd>
         </div>
+        <DeclarationSummary declaration={org.declaration} />
       </dl>
 
       {org.orgType === "ski_patrol" && org.status === "pending" ? (
@@ -317,5 +322,37 @@ export function SarApprovalRow({ org }: { org: PendingOrg }) {
         <p className="text-xs text-red-700 dark:text-red-400">{fieldErrors.note.join(", ")}</p>
       ) : null}
     </li>
+  );
+}
+
+// Who declared, in what role, and the wording they ticked, as recorded.
+function DeclarationSummary({ declaration: d }: { declaration: DeclarationFact | null }) {
+  if (!d) {
+    return (
+      <div className="sm:col-span-2">
+        <dt className="inline font-medium text-foreground">Declaration: </dt>
+        <dd className="inline">Not recorded (applied before declarations were recorded)</dd>
+      </div>
+    );
+  }
+  const at = new Date(d.declaredAt);
+  return (
+    <>
+      <div>
+        <dt className="inline font-medium text-foreground">Applicant&apos;s role: </dt>
+        <dd className="inline">{d.applicantRole}</dd>
+      </div>
+      <div className="sm:col-span-2">
+        <dt className="inline font-medium text-foreground">Declaration: </dt>
+        <dd className="inline">
+          {d.occasion === "resubmitted" ? "Resubmitted" : "Submitted"} by {d.applicantEmail ?? "a deleted account"} on{" "}
+          {formatMountainDate(at)}, wording version {d.declarationVersion}.{" "}
+          <details className="mt-1">
+            <summary className="cursor-pointer text-foreground underline">Wording as ticked</summary>
+            <p className="mt-1 whitespace-pre-wrap">{d.declarationText}</p>
+          </details>
+        </dd>
+      </div>
+    </>
   );
 }

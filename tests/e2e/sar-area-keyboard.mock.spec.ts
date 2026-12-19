@@ -104,7 +104,8 @@ test.describe("SAR service area by keyboard (mock)", () => {
       mimeType: "application/pdf",
       buffer: Buffer.from("%PDF-1.4 e2e authority"),
     });
-    await page.locator('input[name="tosAccepted"]').check();
+    await page.getByLabel("Your role in the organization").fill("Team leader");
+    await page.locator('input[name="declaration1"]').check();
     await page.getByRole("button", { name: /submit application/i }).press("Enter");
     await page.waitForURL("**/sar/pending");
 

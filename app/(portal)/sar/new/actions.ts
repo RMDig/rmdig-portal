@@ -17,7 +17,8 @@ import { ApplicationDocError, checkApplicationDocs, uploadApplicationDocs } from
 import { assessArea } from "@/lib/sar/area-checks";
 import { authorityDocRequired } from "@/lib/sar/authority-doc";
 import { setRegionGeom } from "@/lib/sar/geo";
-import { createSarOrgSchema } from "@/lib/sar/schema";
+import { recordDeclaration } from "@/lib/sar/declarations";
+import { applicationDeclarationSchema, createSarOrgSchema } from "@/lib/sar/schema";
 import { SAR_APPROVER_ROLE } from "@/lib/auth/roles";
 import { staffEmails } from "@/lib/auth/staff-recipients";
 import { logger } from "@/lib/logger";
@@ -27,8 +28,8 @@ import { portalUrl } from "@/lib/email/links";
 // Server action behind /sar/new (rmdig-ai docs/plans/06 §"SAR org onboarding").
 // A signed-in, email-verified user submits an org application: it persists as a
 // `pending` sar_orgs row, makes the submitter the org `admin`, logs the
-// `submitted` transition, and emails the submitter + every SAR approver. The
-// (portal) layout already gates auth/MFA; this action re-checks auth and
+// `submitted` transition, records the applicant's role and declaration, and
+// emails the submitter + every SAR approver. The (portal) layout already gates auth/MFA; this action re-checks auth and
 // verification because a layout must never be trusted to gate a write
 // (docs/plans/06 §Permissions).
 
@@ -61,12 +62,17 @@ export async function createSarOrgAction(
     };
   }
 
-  const parsed = createSarOrgSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) {
+  const raw = Object.fromEntries(formData);
+  const parsed = createSarOrgSchema.safeParse(raw);
+  const declared = applicationDeclarationSchema.safeParse(raw);
+  if (!parsed.success || !declared.success) {
     return {
       ok: false,
       error: "Please fix the highlighted fields.",
-      fieldErrors: parsed.error.flatten().fieldErrors,
+      fieldErrors: {
+        ...(parsed.success ? {} : parsed.error.flatten().fieldErrors),
+        ...(declared.success ? {} : declared.error.flatten().fieldErrors),
+      },
     };
   }
   const data = parsed.data;
@@ -156,6 +162,7 @@ export async function createSarOrgAction(
         toStatus: "pending",
         actorUserId: userId,
       });
+      await recordDeclaration(tx, { orgId: org.id, userId, occasion: "submitted", applicantRole: declared.data.applicantRole });
       return org.id;
     });
   } catch (err) {

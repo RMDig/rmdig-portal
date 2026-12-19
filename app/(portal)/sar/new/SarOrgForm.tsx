@@ -23,6 +23,7 @@ import { defaultOperatingStatus, type OrgType } from "@/lib/sar/org-type-status"
 import { createSarOrgAction } from "./actions";
 import { submitWithoutReset } from "@/components/forms/submit-without-reset";
 import { AreaEditor } from "../AreaEditor";
+import { DeclarationFields } from "../DeclarationFields";
 import { ProofDocInput } from "../ProofDocInput";
 
 // [COUNSEL]: team-facing wording (plan 33 §6.9 F3), for counsel's review before
@@ -112,18 +113,7 @@ export function SarOrgForm({
         />
       </section>
 
-      <section className="space-y-3">
-        <div className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-200">
-          <strong>Terms under review by counsel.</strong> By submitting, you confirm you&apos;re
-          authorized to represent this organization and that the information is accurate. Final terms
-          of service will be provided before approval.
-        </div>
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" name="tosAccepted" className="mt-0.5" />
-          <span>I&apos;m authorized to register this organization and accept the draft terms above.</span>
-        </label>
-        <FieldError errors={fieldErrors?.tosAccepted} />
-      </section>
+      <DeclarationFields defaultRole="" fieldErrors={fieldErrors} />
 
       {state && !state.ok && !fieldErrors ? (
         <p className="text-sm text-red-700 dark:text-red-400">{state.error}</p>

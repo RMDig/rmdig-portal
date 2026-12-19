@@ -833,6 +833,35 @@ export const sarAgreementAcceptances = pgTable(
   ],
 );
 
+// The declaration an applicant ticks on /sar/new and again on each resubmit,
+// with their role in the organization (AvServ plan 81, Application Part 2):
+// who ticked it, when, and the exact wording shown. Kept as long as the org's
+// record; a trigger in 0051 refuses edits and deletes.
+export const sarApplicationDeclarations = pgTable(
+  "sar_application_declarations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => sarOrgs.id, { onDelete: "restrict" }),
+    // The applicant's account. Null once that account is deleted.
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    occasion: text("occasion", { enum: ["submitted", "resubmitted"] }).notNull(),
+    applicantRole: text("applicant_role").notNull(),
+    declarationVersion: integer("declaration_version").notNull(),
+    // The wording as shown, every statement ticked (lib/sar/application-declaration.ts).
+    declarationText: text("declaration_text").notNull(),
+    declaredAt: timestamp("declared_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("sar_application_declarations_org_idx").on(t.orgId, t.declaredAt),
+    check("sar_application_declarations_occasion", sql`${t.occasion} IN ('submitted', 'resubmitted')`),
+    check("sar_application_declarations_role", sql`length(btrim(${t.applicantRole})) > 0`),
+    check("sar_application_declarations_text", sql`length(btrim(${t.declarationText})) > 0`),
+    check("sar_application_declarations_version", sql`${t.declarationVersion} >= 1`),
+  ],
+);
+
 export const sarOrgStatusLog = pgTable("sar_org_status_log", {
   id: uuid("id").primaryKey().defaultRandom(),
   orgId: uuid("org_id")

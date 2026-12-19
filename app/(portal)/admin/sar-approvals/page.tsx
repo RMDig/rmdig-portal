@@ -9,6 +9,7 @@ import { db } from "@/lib/db";
 import { sarOrgs, sarOrgSync, users } from "@/lib/db/schema";
 import { SKIP_LABEL, type SkipReason } from "@/lib/sar/sync-body";
 import { activationViews } from "@/lib/sar/activation-checklist";
+import { latestDeclarations } from "@/lib/sar/declarations";
 import { getRegionAsGeoJson } from "@/lib/sar/geo";
 import { type PendingOrg, SarApprovalRow } from "./SarApprovalRow";
 
@@ -67,6 +68,7 @@ export default async function SarApprovalsPage() {
   // The checklist and test for every pending team at once: a few queries,
   // however long the queue (one connection per lambda, lib/db).
   const activation = await activationViews(reviewable.filter((o) => o.status === "pending").map((o) => o.id), new Date());
+  const declarations = await latestDeclarations(reviewable.map((o) => o.id));
   const rows: PendingOrg[] = await Promise.all(
     reviewable.map(async ({ createdByUserId, maxActiveCheckouts, ...o }) => ({
       ...o,
@@ -78,6 +80,8 @@ export default async function SarApprovalsPage() {
       region: await getRegionAsGeoJson(o.id),
       activation: activation.get(o.id)?.facts ?? null,
       testAlert: activation.get(o.id)?.testAlert ?? null,
+      // None for an org that applied before declarations were recorded.
+      declaration: declarations.get(o.id) ?? null,
       sync: syncRows
         .filter((s) => s.orgId === o.id)
         .map((s) => ({
