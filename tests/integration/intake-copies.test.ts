@@ -8,7 +8,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 // An erasure's delete of the portal's copies (lib/deletion/intake-copies.ts;
 // plan 33 §6.9, F6) against real Postgres: exactly the erased account's
 // alerts go, with their acks and team-email records, and its approval
-// decisions at each team (9.8), and nobody else's.
+// decisions at each team (9.8), and nobody else's. A team under an erasure
+// hold keeps its copies, recorded in sar_erasure_held_copies, and releasing
+// the hold deletes them (AvServ plan 81 D4; migration 0052).
 // The share log is mocked; the SQL is real.
 //
 // INTEGRATION_DATABASE_URL=postgresql://postgres:pw@127.0.0.1:55432/postgres pnpm test:integration
@@ -27,6 +29,7 @@ const admin = postgres(url, { max: 1, onnotice: () => {} });
 const testUrl = Object.assign(new URL(url), { pathname: `/${dbName}` }).toString();
 let sql: postgres.Sql;
 let lib: typeof import("@/lib/deletion/intake-copies");
+let db: typeof import("@/lib/db").db;
 let teamA: string;
 let teamB: string;
 
@@ -64,7 +67,25 @@ beforeAll(async () => {
       (${teamB}, 'acc-3', 'approved', ${randomUUID()})`;
   process.env.DATABASE_URL = testUrl;
   lib = await import("@/lib/deletion/intake-copies");
+  ({ db } = await import("@/lib/db"));
 }, 60_000);
+
+// A confirmed deletion request, as the erasure runs on one.
+async function request(): Promise<string> {
+  const [r] = await sql<{ id: string }[]>`
+    INSERT INTO deletion_requests (email, token_hash, token_expires_at, status, confirmed_at)
+    VALUES ('gone@user.org', ${randomUUID()}, now() + interval '1 day', 'confirmed', now()) RETURNING id`;
+  return r!.id;
+}
+
+const code = async (p: Promise<unknown>) => {
+  try {
+    await p;
+    return "ok";
+  } catch (e) {
+    return (e as { code?: string }).code;
+  }
+};
 
 afterAll(async () => {
   await sql?.end();
@@ -100,15 +121,16 @@ describe("deleteIntakeCopies (real schema)", () => {
     expect(await lib.deleteIntakeCopies(randomUUID(), "req-2")).toMatchObject({ status: "complete", alerts: 0, messagesDeleted: 0 });
   });
 
-  it("keeps a team's copies while it's under an erasure hold, and deletes them once released", async () => {
+  it("keeps a team's copies under an erasure hold and records them; the release deletes them", async () => {
     await msg("m5", teamA, `sub-5:${teamA}`);
     await msg("m6", teamB, `sub-5:${teamB}`);
     await sql`INSERT INTO sar_approval_decisions (org_id, acceptance_id, state, idempotency_key) VALUES (${teamB}, 'acc-5', 'approved', ${randomUUID()})`;
     // A retention hold doesn't keep erasure copies; only the erasure kind does.
     await sql`INSERT INTO sar_legal_holds (org_id, kind, reason) VALUES (${teamA}, 'retention', 'litigation'), (${teamB}, 'erasure', 'subpoena')`;
     h.items = [dispatch(teamA, "sub-5"), dispatch(teamB, "sub-5"), dispatch(teamB, "acc-5", "approval_request")];
+    const req = await request();
 
-    expect(await lib.deleteIntakeCopies(randomUUID(), "req-5")).toEqual({
+    expect(await lib.deleteIntakeCopies(randomUUID(), req)).toEqual({
       status: "complete",
       alerts: 1,
       messagesDeleted: 1,
@@ -118,9 +140,41 @@ describe("deleteIntakeCopies (real schema)", () => {
       held: [{ orgId: teamB, name: "B", alerts: 1, acceptances: 1 }],
     });
     expect((await sql`SELECT message_id FROM sar_intake_messages ORDER BY message_id`).map((r) => r.message_id)).toEqual(["m4", "m6"]);
+    const kept = () => sql`SELECT request_id, org_id, kind, copy_key, deleted_at FROM sar_erasure_held_copies ORDER BY kind`;
+    expect(await kept()).toEqual([
+      { request_id: req, org_id: teamB, kind: "acceptance", copy_key: "acc-5", deleted_at: null },
+      { request_id: req, org_id: teamB, kind: "alert", copy_key: `sub-5:${teamB}`, deleted_at: null },
+    ]);
+    // A status re-check records the same copies once.
+    await lib.deleteIntakeCopies(randomUUID(), req);
+    expect(await kept()).toHaveLength(2);
 
-    await sql`UPDATE sar_legal_holds SET released_at = now(), release_reason = 'matter closed' WHERE org_id = ${teamB}`;
-    expect(await lib.deleteIntakeCopies(randomUUID(), "req-5")).toMatchObject({ messagesDeleted: 1, decisionsDeleted: 1, held: [] });
+    // The request is completed before the hold ends: the release still
+    // deletes what it kept, in its own transaction.
+    await sql`UPDATE deletion_requests SET status = 'completed', completed_at = now(), note = 'done; KEPT under an erasure hold: B' WHERE id = ${req}`;
+    const released = await db.transaction(async (tx) => {
+      const now = new Date("2027-01-05T12:00:00Z");
+      await tx.execute(`UPDATE sar_legal_holds SET released_at = now(), release_reason = 'matter closed' WHERE org_id = '${teamB}'`);
+      return lib.deleteReleasedHoldCopies(tx, teamB, now);
+    });
+    expect(released).toEqual({ requests: 1, messagesDeleted: 1, acksDeleted: 0, decisionsDeleted: 1 });
     expect((await sql`SELECT message_id FROM sar_intake_messages`).map((r) => r.message_id)).toEqual(["m4"]);
+    expect(await sql`SELECT 1 FROM sar_approval_decisions WHERE acceptance_id = 'acc-5'`).toHaveLength(0);
+    expect((await kept()).map((r) => new Date(r.deleted_at).toISOString())).toEqual(["2027-01-05T12:00:00.000Z", "2027-01-05T12:00:00.000Z"]);
+
+    // Nothing left to delete the next time.
+    expect(await db.transaction((tx) => lib.deleteReleasedHoldCopies(tx, teamB, new Date()))).toEqual({ requests: 0, messagesDeleted: 0, acksDeleted: 0, decisionsDeleted: 0 });
+  });
+
+  it("holds the kept-copy record: never deleted, deleted_at set once, nothing else changed", async () => {
+    const [row] = await sql<{ id: string }[]>`
+      INSERT INTO sar_erasure_held_copies (request_id, org_id, kind, copy_key) VALUES (${await request()}, ${teamA}, 'alert', 'sub-9') RETURNING id`;
+    const id = row!.id;
+    expect(await code(sql`DELETE FROM sar_erasure_held_copies WHERE id = ${id}`)).toBe("23514");
+    expect(await code(sql`UPDATE sar_erasure_held_copies SET copy_key = 'other' WHERE id = ${id}`)).toBe("23514");
+    expect(await code(sql`UPDATE sar_erasure_held_copies SET deleted_at = now(), org_id = ${teamB} WHERE id = ${id}`)).toBe("23514");
+    expect(await code(sql`UPDATE sar_erasure_held_copies SET deleted_at = now() WHERE id = ${id}`)).toBe("ok");
+    expect(await code(sql`UPDATE sar_erasure_held_copies SET deleted_at = now() + interval '1 day' WHERE id = ${id}`)).toBe("23514");
+    expect(await code(sql`INSERT INTO sar_erasure_held_copies (request_id, org_id, kind, copy_key) VALUES (${await request()}, ${teamA}, 'feed', 'x')`)).toBe("23514");
   });
 });

@@ -365,6 +365,13 @@
       "when": 1797650155864,
       "tag": "0051_sar_application_declarations",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797662415419,
+      "tag": "0052_sar_retention_followups",
+      "breakpoints": true
     }
   ]
 }

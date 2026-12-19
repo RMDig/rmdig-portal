@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   results: [] as unknown[][],
   sqls: [] as string[],
   inserted: [] as unknown[],
+  updated: [] as unknown[],
   txFails: false,
   del: vi.fn(),
   log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
@@ -23,16 +24,18 @@ vi.mock("@/lib/db", () => {
     h.sqls.push(JSON.stringify(q));
     return Promise.resolve(h.results.shift() ?? []);
   };
-  const tx = { execute, insert: () => ({ values: (v: unknown) => (h.inserted.push(v), Promise.resolve()) }) };
+  const update = () => ({ set: (v: unknown) => ({ where: () => (h.updated.push(v), Promise.resolve()) }) });
+  const tx = { execute, update, insert: () => ({ values: (v: unknown) => (h.inserted.push(v), Promise.resolve()) }) };
   return {
     db: {
       execute,
+      update,
       transaction: (cb: (t: typeof tx) => unknown) => (h.txFails ? Promise.reject(new Error("tx down")) : Promise.resolve(cb(tx))),
     },
   };
 });
 
-import { proofRetentionDecision, runProofRetention, type ProofRetentionRow } from "@/lib/sar/proof-retention";
+import { proofRetentionDecision, runProofRetention, runReplacedProofDeletion, type ProofRetentionRow } from "@/lib/sar/proof-retention";
 
 const NOW = new Date("2027-03-01T12:00:00Z");
 const row = (over: Partial<ProofRetentionRow> = {}): ProofRetentionRow => ({
@@ -51,6 +54,7 @@ beforeEach(() => {
   h.results = [];
   h.sqls = [];
   h.inserted = [];
+  h.updated = [];
   h.txFails = false;
   h.del.mockResolvedValue(undefined);
 });
@@ -133,5 +137,56 @@ describe("runProofRetention", () => {
     h.results = [[raw()], [{ held: false }]];
     expect(await runProofRetention(NOW)).toMatchObject({ failed: 1, paged: 1 });
     expect(h.reportError).toHaveBeenCalledWith("sar.proof_retention.record_failed", expect.any(Error), expect.any(Object));
+  });
+});
+
+// A replaced file's row as the driver returns it.
+const replacedRow = (over: Record<string, unknown> = {}) => ({
+  id: "r1",
+  orgId: "11111111-1111-4111-8111-111111111111",
+  file: "organization",
+  url: "https://blob/old",
+  replacedAt: "2027-02-20T00:00:00Z",
+  failingSince: null,
+  held: false,
+  ...over,
+});
+
+describe("runReplacedProofDeletion", () => {
+  it("deletes the file, stamps the row and records it as replaced", async () => {
+    h.results = [[replacedRow()], [{ held: false }]];
+    expect(await runReplacedProofDeletion(NOW)).toEqual({ pending: 1, deleted: 1, heldSkipped: 0, failed: 0, paged: 0 });
+    expect(h.del.mock.calls).toEqual([["https://blob/old"]]);
+    expect(h.updated).toEqual([{ deletedAt: NOW, deleteFailingSince: null }]);
+    expect(h.inserted).toEqual([
+      expect.objectContaining({ file: "organization", reason: "replaced", clockStartedAt: new Date("2027-02-20T00:00:00Z"), deletedAt: NOW }),
+    ]);
+  });
+
+  it("keeps a file whose org is held, including a hold set since the read", async () => {
+    h.results = [[replacedRow({ held: true }), replacedRow({ id: "r2" })], [{ held: true }]];
+    expect(await runReplacedProofDeletion(NOW)).toMatchObject({ pending: 2, deleted: 0, heldSkipped: 2 });
+    expect(h.del).not.toHaveBeenCalled();
+  });
+
+  it("counts a failed delete on the row and logs it, then pages once it has failed for 3 days", async () => {
+    h.del.mockRejectedValue(new Error("blob down"));
+    h.results = [[replacedRow()], [{ held: false }]];
+    expect(await runReplacedProofDeletion(NOW)).toMatchObject({ failed: 1, paged: 0, deleted: 0 });
+    expect(h.updated).toEqual([expect.objectContaining({ deleteFailingSince: NOW })]);
+    expect(h.log.error).toHaveBeenCalledWith(expect.objectContaining({ event: "sar.proof_retention.replaced_delete_failed", replacedId: "r1" }));
+    expect(h.reportError).not.toHaveBeenCalled();
+    expect(h.inserted).toEqual([]);
+
+    h.results = [[replacedRow({ failingSince: "2027-02-26T12:00:00Z" })], [{ held: false }]];
+    expect(await runReplacedProofDeletion(NOW)).toMatchObject({ failed: 1, paged: 1 });
+    expect(h.reportError).toHaveBeenCalledWith("sar.proof_retention.replaced_delete_failing", expect.any(Error), expect.objectContaining({ days: 3 }));
+  });
+
+  it("retries when the file went but its record couldn't be written", async () => {
+    h.txFails = true;
+    h.results = [[replacedRow()], [{ held: false }]];
+    expect(await runReplacedProofDeletion(NOW)).toMatchObject({ failed: 1, deleted: 0 });
+    expect(h.updated).toEqual([expect.objectContaining({ deleteFailingSince: NOW })]);
   });
 });

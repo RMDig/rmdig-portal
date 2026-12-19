@@ -1268,8 +1268,13 @@ open retention hold is skipped ("Legal holds" below).
 - **`sar.proof_retention.record_failed`:** the files went but the database
   write failed. The next run repeats the (now no-op) delete and writes the
   record.
-- A document replaced on resubmission isn't tracked, and this job doesn't
-  delete it.
+- **A document replaced on resubmission:** migration 0052's trigger on
+  `sar_orgs` records the old file in `sar_replaced_proof_files` whenever a URL
+  changes to another. The same daily run deletes it (reason `replaced`, its
+  clock the replacement), unless the org is under a retention hold. Failures
+  count on that row and page after 3 days
+  (`sar.proof_retention.replaced_delete_failing`), as above. Files replaced
+  before 0052 weren't recorded and are still in Blob.
 
 ## Preview deployments
 
@@ -1474,17 +1479,19 @@ There are two kinds, set and released on their own:
 - **Erasure hold:** when a user's deletion request reaches the portal's copies,
   that team's copies are kept, not deleted (`deletion.intake_copies.held`).
   The completion note says "KEPT under an erasure hold:" with the team and the
-  counts, so the request's record shows what was kept and why. Tell counsel:
-  the user's request was otherwise carried out.
+  counts, so the request's record shows what was kept and why. Each kept alert
+  and approval request is also recorded in `sar_erasure_held_copies`, and the
+  hold's row on the page says how many requests it's keeping copies for. Tell
+  counsel: the user's request was otherwise carried out.
 
 Each hold records its reason, who set it and when. Releasing one needs a reason
 too. A hold is never edited or deleted (the database refuses), and only one of
 each kind can be open per org. After a release, scheduled deletion catches up
-on its next run. An erasure doesn't: while the request is still in the
-confirmed queue, "Check status" on it runs the portal step again and deletes
-what the released hold kept. Once the request is marked completed, the queue
-can't re-run it; delete what was kept by hand (the completion note names the
-team) if counsel says to.
+on its next run. Releasing an erasure hold deletes what it kept for every
+deletion request, completed or not, in the same transaction as the release:
+the hold can't end with the copies still here. The confirmation says how many
+requests and copies went, and each `sar_erasure_held_copies` row gets its
+`deleted_at`.
 
 Every Monday the `sar_legal_hold_digest` job emails every rmdig admin the open
 holds, so a forgotten one shows up. It sends nothing when none is open, and

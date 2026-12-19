@@ -10,7 +10,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 // the proof-deletion record is append-only, and the proof checks allow an
 // org whose files retention deleted. Then the retention runs over real SQL:
 // proof goes on its clock unless a retention hold is open, and the alert
-// retention leaves a held org's records alone. Blob is mocked; the SQL is real.
+// retention leaves a held org's records alone. Migration 0052: a replaced
+// proof file is recorded by the trigger and deleted by the next run unless
+// the org is held. Blob is mocked; the SQL is real.
 //
 // INTEGRATION_DATABASE_URL=postgresql://postgres:pw@127.0.0.1:55432/postgres pnpm test:integration
 
@@ -162,5 +164,70 @@ describe("runSarRetention with a retention hold (real schema)", () => {
     expect(r.heldOrgs).toBeGreaterThanOrEqual(1);
     expect(r.heldRowsSkipped).toBe(1);
     expect((await sql`SELECT org_id FROM sar_alert_view_log`).map((x) => x.org_id)).toEqual([kept]);
+  });
+});
+
+describe("0052 replaced proof files", () => {
+  const replaced = (o: string) =>
+    sql<{ id: string; file: string; url: string; deleted_at: string | null }[]>`
+      SELECT id, file, url, deleted_at FROM sar_replaced_proof_files WHERE org_id = ${o} ORDER BY file::text, replaced_at`;
+
+  it("records each file a URL change replaces, and nothing for a first upload or a clear", async () => {
+    const o = await org("resub", "pending", null);
+    await sql`UPDATE sar_orgs SET proof_doc_url = 'blob://resub/proof-2' WHERE id = ${o}`;
+    await sql`UPDATE sar_orgs SET name = 'resub renamed', proof_doc_url = 'blob://resub/proof-2' WHERE id = ${o}`;
+    await sql`UPDATE sar_orgs SET proof_doc_url = 'blob://resub/proof-3', authority_doc_url = 'blob://resub/authority-2' WHERE id = ${o}`;
+    expect((await replaced(o)).map((r) => [r.file, r.url])).toEqual([
+      ["authority", "blob://resub/authority"],
+      ["organization", "blob://resub/proof"],
+      ["organization", "blob://resub/proof-2"],
+    ]);
+    // The retention job's clear, and an upload where none was, leave nothing behind.
+    const cleared = await org("clear", "rejected", null);
+    await sql`UPDATE sar_orgs SET proof_doc_url = NULL, authority_doc_url = NULL, proof_deleted_at = now() WHERE id = ${cleared}`;
+    expect(await replaced(cleared)).toEqual([]);
+    const first = await org("first", "pending", null);
+    // A volunteer team needs no authority document, so it can have none on file.
+    await sql`UPDATE sar_orgs SET operating_status = 'volunteer_group', authority_doc_url = NULL WHERE id = ${first}`;
+    await sql`UPDATE sar_orgs SET authority_doc_url = 'blob://first/authority-2' WHERE id = ${first}`;
+    expect(await replaced(first)).toEqual([]);
+  });
+
+  it("keeps the record: never deleted, only the deletion bookkeeping changes, deleted_at once", async () => {
+    const o = await org("guarded", "pending", null);
+    await sql`UPDATE sar_orgs SET proof_doc_url = 'blob://guarded/proof-2' WHERE id = ${o}`;
+    const [first] = await replaced(o);
+    const id = first!.id;
+    expect(await code(sql`DELETE FROM sar_replaced_proof_files WHERE id = ${id}`)).toBe("23514");
+    expect(await code(sql`UPDATE sar_replaced_proof_files SET url = 'blob://other' WHERE id = ${id}`)).toBe("23514");
+    expect(await code(sql`UPDATE sar_replaced_proof_files SET delete_failures = 1, delete_failing_since = now() WHERE id = ${id}`)).toBe("ok");
+    expect(await code(sql`UPDATE sar_replaced_proof_files SET deleted_at = now() WHERE id = ${id}`)).toBe("ok");
+    expect(await code(sql`UPDATE sar_replaced_proof_files SET deleted_at = NULL WHERE id = ${id}`)).toBe("23514");
+  });
+
+  it("deletes each replaced file on the next run, records it, and keeps a held org's", async () => {
+    // Clear what the tests above recorded, as an earlier run would have.
+    await sql`UPDATE sar_replaced_proof_files SET deleted_at = now() WHERE deleted_at IS NULL`;
+    const free = await org("swap", "pending", null);
+    const held = await org("swapheld", "approved", null);
+    await sql`INSERT INTO sar_legal_holds (org_id, kind, reason) VALUES (${held}, 'retention', 'litigation')`;
+    await sql`UPDATE sar_orgs SET proof_doc_url = proof_doc_url || '-2', authority_doc_url = authority_doc_url || '-2' WHERE id IN (${free}, ${held})`;
+
+    h.deleted = [];
+    expect(await proof.runReplacedProofDeletion(NOW)).toEqual({ pending: 4, deleted: 2, heldSkipped: 2, failed: 0, paged: 0 });
+    expect(h.deleted.sort()).toEqual(["blob://swap/authority", "blob://swap/proof"]);
+    expect((await replaced(free)).every((r) => r.deleted_at !== null)).toBe(true);
+    expect((await replaced(held)).every((r) => r.deleted_at === null)).toBe(true);
+    const recs = await sql<{ file: string; reason: string }[]>`SELECT file, reason FROM sar_proof_deletions WHERE org_id = ${free} ORDER BY file::text`;
+    expect(recs).toEqual([
+      { file: "authority", reason: "replaced" },
+      { file: "organization", reason: "replaced" },
+    ]);
+    // The current files are untouched.
+    expect(await sql`SELECT proof_doc_url FROM sar_orgs WHERE id = ${free}`).toEqual([{ proof_doc_url: "blob://swap/proof-2" }]);
+
+    h.deleted = [];
+    expect(await proof.runReplacedProofDeletion(NOW)).toMatchObject({ pending: 2, deleted: 0, heldSkipped: 2 });
+    expect(h.deleted).toEqual([]);
   });
 });

@@ -8,12 +8,15 @@ import { hasPlatformRole } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { sarLegalHolds, sarOrgs } from "@/lib/db/schema";
+import { deleteReleasedHoldCopies, type ReleasedHoldCopies } from "@/lib/deletion/intake-copies";
 import { logger } from "@/lib/logger";
 import { LEGAL_HOLD_KIND_LABEL, releaseLegalHoldSchema, setLegalHoldSchema } from "@/lib/sar/legal-holds";
 
 // Legal holds on SAR orgs (AvServ plan 81 D4). rmdig_admin only. A hold is a
 // record: it's set with a reason and released with one, never edited or
-// deleted (migration 0049's trigger holds the table to that).
+// deleted (migration 0049's trigger holds the table to that). Releasing an
+// erasure hold deletes, in the same transaction, the copies it kept for
+// deletion requests (sar_erasure_held_copies).
 
 export type LegalHoldResult =
   | { ok: true; message: string }
@@ -72,19 +75,32 @@ export async function releaseLegalHoldAction(_prev: LegalHoldResult | null, form
   }
   const { holdId, releaseReason } = parsed.data;
 
-  let released: Array<{ orgId: string; kind: string }>;
+  let released: { orgId: string; kind: string; copies: ReleasedHoldCopies | null } | null;
   try {
-    released = await db
-      .update(sarLegalHolds)
-      .set({ releasedAt: new Date(), releasedByUserId: actor, releaseReason })
-      .where(and(eq(sarLegalHolds.id, holdId), isNull(sarLegalHolds.releasedAt)))
-      .returning({ orgId: sarLegalHolds.orgId, kind: sarLegalHolds.kind });
+    released = await db.transaction(async (tx) => {
+      const now = new Date();
+      const [hold] = await tx
+        .update(sarLegalHolds)
+        .set({ releasedAt: now, releasedByUserId: actor, releaseReason })
+        .where(and(eq(sarLegalHolds.id, holdId), isNull(sarLegalHolds.releasedAt)))
+        .returning({ orgId: sarLegalHolds.orgId, kind: sarLegalHolds.kind });
+      if (!hold) return null;
+      const copies = hold.kind === "erasure" ? await deleteReleasedHoldCopies(tx, hold.orgId, now) : null;
+      return { ...hold, copies };
+    });
   } catch (err) {
     logger.error({ event: "sar.legal_hold.release_failed", actor, holdId, err });
     return { ok: false, error: "Couldn't release the hold. Try again." };
   }
-  if (released.length === 0) return { ok: false, error: "That hold was already released. Reload to see the current holds." };
-  logger.info({ event: "sar.legal_hold.released", actor, holdId, orgId: released[0]!.orgId, kind: released[0]!.kind });
+  if (!released) return { ok: false, error: "That hold was already released. Reload to see the current holds." };
+  logger.info({ event: "sar.legal_hold.released", actor, holdId, orgId: released.orgId, kind: released.kind, ...(released.copies ?? {}) });
   revalidatePath("/admin/sar-legal-holds");
-  return { ok: true, message: "Released. Scheduled deletion and erasure resume for what this hold kept." };
+  return { ok: true, message: released.copies ? releasedCopiesMessage(released.copies) : "Released. Scheduled deletion resumes for what this hold kept." };
+}
+
+const n = (count: number, what: string) => `${count} ${what}${count === 1 ? "" : "s"}`;
+
+function releasedCopiesMessage(c: ReleasedHoldCopies): string {
+  if (c.requests === 0) return "Released. No deletion request's copies were kept under this hold.";
+  return `Released. Deleted what this hold kept for ${n(c.requests, "deletion request")}: ${n(c.messagesDeleted, "intake message")}, ${n(c.acksDeleted, "ack")} and ${n(c.decisionsDeleted, "approval decision")}.`;
 }
