@@ -33,6 +33,10 @@ const orgStatusByName = async (name: string) => (await orgByName(name))?.status 
 
 test.describe("SAR org approval (mock)", () => {
   test("staff send the test alert from the queue, the team sees it, and Approve waits for it to pass", async ({ page }) => {
+    // A long flow: two personas, each signing in, and a test alert round trip.
+    // It took 28–31 s of the default 30 s on CI runners (2026-12-19), so it
+    // gets a budget that fits it; the assertions' own timeouts are unchanged.
+    test.slow();
     const orgName = `E2E Approve ${Date.now()}`;
 
     // Arrange: a member submits an application (reuse the create flow as setup).

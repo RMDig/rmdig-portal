@@ -32,6 +32,10 @@ const team = (name: string) =>
 
 test.describe("drill teams (mock)", () => {
   test("register, add a drill login, activate: never through the approvals queue", async ({ page }) => {
+    // A long flow: staff register a drill team, add its login, sign in as it, and activate it.
+    // It took 28–31 s of the default 30 s on CI runners (2026-12-19), so it
+    // gets a budget that fits it; the assertions' own timeouts are unchanged.
+    test.slow();
     const stamp = Date.now();
     const name = `E2E Drill ${stamp}`;
     const login = `e2e+drill${stamp}@rmdig.ai`;
