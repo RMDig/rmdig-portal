@@ -15,14 +15,15 @@ import { ApplicationDocError, checkApplicationDocs, uploadApplicationDocs } from
 import { assessArea } from "@/lib/sar/area-checks";
 import { authorityDocRequired } from "@/lib/sar/authority-doc";
 import { setRegionGeom } from "@/lib/sar/geo";
-import { updateSarOrgSchema } from "@/lib/sar/schema";
+import { recordDeclaration } from "@/lib/sar/declarations";
+import { applicationDeclarationSchema, updateSarOrgSchema } from "@/lib/sar/schema";
 import { portalUrl } from "@/lib/email/links";
 
 // Resubmitting a pending application (docs/plans/33 §4, portal 2). Only the
 // org's admins, only while it's pending. An approved team changes its own
 // service area on its area page (../area; plan 33 D3, CLAUDE.md §0); its
-// other details change through support. The edit,
-// a `resubmitted` log row and clearing the review note land together; staff
+// other details change through support. The edit, a `resubmitted` log row,
+// the declaration and clearing the review note land together; staff
 // are emailed afterwards (a failed email is logged, not rolled back).
 
 export type UpdateSarOrgResult =
@@ -66,9 +67,20 @@ export async function updateSarOrgAction(
     };
   }
 
-  const parsed = updateSarOrgSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) {
-    return { ok: false, error: "Please fix the highlighted fields.", fieldErrors: parsed.error.flatten().fieldErrors };
+  // The applicant declares again for what they resubmit (AvServ plan 81,
+  // Application Part 2), and may be a different admin from the first time.
+  const raw = Object.fromEntries(formData);
+  const parsed = updateSarOrgSchema.safeParse(raw);
+  const declared = applicationDeclarationSchema.safeParse(raw);
+  if (!parsed.success || !declared.success) {
+    return {
+      ok: false,
+      error: "Please fix the highlighted fields.",
+      fieldErrors: {
+        ...(parsed.success ? {} : parsed.error.flatten().fieldErrors),
+        ...(declared.success ? {} : declared.error.flatten().fieldErrors),
+      },
+    };
   }
   const data = parsed.data;
 
@@ -143,6 +155,7 @@ export async function updateSarOrgAction(
         toStatus: "pending",
         actorUserId: userId,
       });
+      await recordDeclaration(tx, { orgId, userId, occasion: "resubmitted", applicantRole: declared.data.applicantRole });
     });
   } catch (err) {
     if (err instanceof StatusChanged) {

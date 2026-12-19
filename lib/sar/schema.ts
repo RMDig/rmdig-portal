@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { operatingStatus, orgType } from "../db/schema";
+import { APPLICATION_DECLARATION, declarationField } from "./application-declaration";
 import { RegionPolygonSchema } from "./geo";
 import { operatingStatusFitsOrgType, type OrgType } from "./org-type-status";
 import { SERVICE_AREA_LABEL_MAX } from "./sync-body";
@@ -110,11 +111,6 @@ export const createSarOrgSchema = z
     operatingStatus: z.enum(operatingStatusValues),
     operatingStatusOther: optionalText(200),
     region: regionField,
-    // The TOS acknowledgment checkbox. An unchecked box is absent from FormData
-    // (→ undefined); "on" is the value of a checked one.
-    tosAccepted: z
-      .preprocess((v) => v === "on" || v === "true" || v === true, z.boolean())
-      .refine((v) => v === true, { message: "You must accept the terms to submit." }),
   })
   // When the type is "other", the free-text detail is required — that's the only
   // thing telling an operator what kind of organization is applying.
@@ -125,6 +121,37 @@ export const createSarOrgSchema = z
   .refine(statusFitsType, STATUS_TYPE_MISMATCH);
 
 export type CreateSarOrgInput = z.infer<typeof createSarOrgSchema>;
+
+export const DECLARATION_STALE = "The declaration changed since you opened this page. Reload it and read the declaration again.";
+
+/** The applicant's role and the declaration, on submit and on each resubmit
+ *  (AvServ plan 81, Application Part 2). Every statement's box must be ticked,
+ *  under the version the page showed: an unticked box is absent from FormData,
+ *  a ticked one is "on". Parsed beside the org's own schema, so the number of
+ *  boxes follows the declaration rather than the schema. */
+const applicantRole = z.string().trim().min(1, "Enter your role in the organization.").max(200);
+
+export const applicationDeclarationSchema = z.looseObject({}).transform((v, ctx) => {
+  // One pass, so an empty role and an unticked box are both reported at once.
+  const role = applicantRole.safeParse(v.applicantRole ?? "");
+  if (!role.success) {
+    for (const issue of role.error.issues) ctx.addIssue({ code: "custom", path: ["applicantRole"], message: issue.message });
+  }
+  const version = Number(v.declarationVersion);
+  if (version !== APPLICATION_DECLARATION.version) {
+    ctx.addIssue({ code: "custom", path: [declarationField(0)], message: DECLARATION_STALE });
+  } else {
+    APPLICATION_DECLARATION.statements.forEach((_, i) => {
+      if (v[declarationField(i)] !== "on") {
+        ctx.addIssue({ code: "custom", path: [declarationField(i)], message: "Tick this box to apply." });
+      }
+    });
+  }
+  if (!role.success || version !== APPLICATION_DECLARATION.version) return z.NEVER;
+  return { applicantRole: role.data, declarationVersion: version };
+});
+
+export type ApplicationDeclarationInput = z.infer<typeof applicationDeclarationSchema>;
 
 /** A team's own area edit (plan 33 D3, step 9.4): the drawn area, required. */
 export const editSarAreaSchema = z.object({ region: regionField });

@@ -21,25 +21,29 @@ import {
   type OrgFieldValues,
 } from "../../SarOrgFields";
 import { AreaEditor } from "../../AreaEditor";
+import { DeclarationFields } from "../../DeclarationFields";
 import { ProofDocInput } from "../../ProofDocInput";
 import { updateSarOrgAction } from "./actions";
 import { submitWithoutReset } from "@/components/forms/submit-without-reset";
 
 // Edit and resubmit a pending application. Inputs are uncontrolled with
 // defaultValue, so a rejected submit keeps what was typed. The area and proof
-// document are kept unless replaced.
+// document are kept unless replaced. The applicant declares again each time.
 export function EditOrgForm({
   orgId,
   initial,
   region,
   contactPhone,
   hasAuthorityDoc,
+  applicantRole,
 }: {
   orgId: string;
   initial: OrgFieldValues;
   region: PreviewPolygon | null;
   contactPhone: string | null;
   hasAuthorityDoc: boolean;
+  /** The role this admin gave last time, if any. */
+  applicantRole: string;
 }) {
   const [state, formAction, pending] = useActionState(updateSarOrgAction.bind(null, orgId), null);
   const fieldErrors = state && !state.ok ? state.fieldErrors : undefined;
@@ -149,6 +153,8 @@ export function EditOrgForm({
           onBytesChange={setAuthorityBytes}
         />
       </section>
+
+      <DeclarationFields defaultRole={applicantRole} fieldErrors={fieldErrors} />
 
       {state && !state.ok && !fieldErrors ? <p className="text-sm text-red-700 dark:text-red-400">{state.error}</p> : null}
       <Button type="submit" disabled={pending || (redraw && !newRegion && !region)}>

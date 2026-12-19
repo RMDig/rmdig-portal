@@ -78,6 +78,7 @@ vi.mock("@/lib/email/send", () => ({ sendSarOrgPendingReviewEmail: h.email }));
 vi.mock("@/lib/logger", () => ({ logger: h.log }));
 
 import { updateSarOrgAction } from "@/app/(portal)/sar/[orgId]/edit/actions";
+import { APPLICATION_DECLARATION, declarationField, declarationText } from "@/lib/sar/application-declaration";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const square = { type: "Polygon", coordinates: [[[-108, 37], [-107, 37], [-107, 38], [-108, 37]]] };
@@ -92,6 +93,9 @@ function form(extra: Record<string, string | File> = {}): FormData {
     operatingStatus: "nonprofit",
     region: "",
     proofDoc: new File([], ""),
+    applicantRole: "Patrol director",
+    declarationVersion: String(APPLICATION_DECLARATION.version),
+    ...Object.fromEntries(APPLICATION_DECLARATION.statements.map((_, i) => [declarationField(i), "on"])),
     ...extra,
   };
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
@@ -129,7 +133,27 @@ describe("updateSarOrgAction", () => {
     expect(h.setRegion).not.toHaveBeenCalled();
     expect(h.upload).not.toHaveBeenCalled();
     expect(h.inserts[0]).toMatchObject({ orgId: ORG, action: "resubmitted", fromStatus: "pending", toStatus: "pending", actorUserId: "admin-1" });
+    // The resubmitter declares again, in the same transaction.
+    expect(h.inserts[1]).toEqual({
+      orgId: ORG,
+      userId: "admin-1",
+      occasion: "resubmitted",
+      applicantRole: "Patrol director",
+      declarationVersion: APPLICATION_DECLARATION.version,
+      declarationText: declarationText(APPLICATION_DECLARATION),
+    });
     expect(h.email).toHaveBeenCalledWith("op@rmdig.ai", expect.objectContaining({ orgName: "Summit Patrol", submitterEmail: "sub@sar.org" }));
+  });
+
+  it("refuses a resubmit without the role or a ticked box, before any upload", async () => {
+    const res = await updateSarOrgAction(ORG, null, form({ applicantRole: " ", [declarationField(0)]: "" }));
+    expect(res).toMatchObject({
+      ok: false,
+      fieldErrors: { applicantRole: expect.any(Array), [declarationField(0)]: ["Tick this box to apply."] },
+    });
+    expect(h.upload).not.toHaveBeenCalled();
+    expect(h.updates).toEqual([]);
+    expect(h.inserts).toEqual([]);
   });
 
   it("needs proof of authority when none is on file and the type now requires one, before any upload", async () => {

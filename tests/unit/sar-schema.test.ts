@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 // values) stays real — only the client is stubbed.
 vi.mock("@/lib/db", () => ({ db: {} }));
 
-import { createSarOrgSchema, updateSarOrgSchema } from "@/lib/sar/schema";
+import { APPLICATION_DECLARATION, declarationField, declarationText } from "@/lib/sar/application-declaration";
+import { applicationDeclarationSchema, createSarOrgSchema, DECLARATION_STALE, updateSarOrgSchema } from "@/lib/sar/schema";
 
 const validRegion = JSON.stringify({
   type: "Polygon",
@@ -26,7 +27,6 @@ const base = {
   contactEmail: "Jane@SAR.org",
   operatingStatus: "county_sar",
   region: validRegion,
-  tosAccepted: "on",
 };
 
 describe("createSarOrgSchema", () => {
@@ -36,7 +36,6 @@ describe("createSarOrgSchema", () => {
     if (r.success) {
       expect(r.data.contactEmail).toBe("jane@sar.org"); // lowercased
       expect(r.data.region.type).toBe("Polygon"); // parsed from JSON string
-      expect(r.data.tosAccepted).toBe(true);
       expect(r.data.description).toBeUndefined(); // omitted optional
     }
   });
@@ -76,17 +75,6 @@ describe("createSarOrgSchema", () => {
         operatingStatusOther: "Volunteer ski patrol",
       }).success,
     ).toBe(true);
-  });
-
-  it("rejects an unaccepted TOS (checkbox absent)", () => {
-    const withoutTos = {
-      name: base.name,
-      contactName: base.contactName,
-      contactEmail: base.contactEmail,
-      operatingStatus: base.operatingStatus,
-      region: base.region,
-    };
-    expect(createSarOrgSchema.safeParse(withoutTos).success).toBe(false);
   });
 
   it("rejects malformed region JSON", () => {
@@ -139,7 +127,6 @@ describe("org type and resubmission (docs/plans/33)", () => {
     operatingStatus: "other",
     operatingStatusOther: "Resort-employed patrol",
     region: JSON.stringify(square),
-    tosAccepted: "on",
   };
 
   it("defaults a new application to a search & rescue team and accepts a ski patrol", () => {
@@ -148,7 +135,7 @@ describe("org type and resubmission (docs/plans/33)", () => {
   });
 
   it("refuses county or state SAR as a ski patrol's operating status, on submit and resubmit", () => {
-    const { tosAccepted: _t, ...resubmit } = base;
+    const resubmit = base;
     for (const operatingStatus of ["county_sar", "state_sar"]) {
       const r = createSarOrgSchema.safeParse({ ...base, orgType: "ski_patrol", operatingStatus });
       expect(r.success).toBe(false);
@@ -164,15 +151,63 @@ describe("org type and resubmission (docs/plans/33)", () => {
   });
 
   it("lets a resubmission keep the area on file when no new one is drawn", () => {
-    const { region: _r, tosAccepted: _t, ...rest } = base;
+    const { region: _r, ...rest } = base;
     const parsed = updateSarOrgSchema.parse({ ...rest, region: "" });
     expect(parsed.region).toBeUndefined();
   });
 
   it("validates a redrawn area and still requires detail for 'other'", () => {
-    const { tosAccepted: _t, ...rest } = base;
+    const rest = base;
     expect(updateSarOrgSchema.parse(rest).region).toEqual(square);
     expect(updateSarOrgSchema.safeParse({ ...rest, region: "{bad" }).success).toBe(false);
     expect(updateSarOrgSchema.safeParse({ ...rest, operatingStatusOther: "" }).success).toBe(false);
+  });
+});
+
+describe("applicationDeclarationSchema (AvServ plan 81, Application Part 2)", () => {
+  const ticked = Object.fromEntries(APPLICATION_DECLARATION.statements.map((_, i) => [declarationField(i), "on"]));
+  const ok: Record<string, string> = { applicantRole: "  Team leader ", declarationVersion: String(APPLICATION_DECLARATION.version), ...ticked };
+  const errors = (v: Record<string, unknown>): Record<string, string[] | undefined> | null => {
+    const r = applicationDeclarationSchema.safeParse(v);
+    return r.success ? null : r.error.flatten().fieldErrors;
+  };
+
+  it("accepts the role and every box ticked under the current version, and keeps only those fields", () => {
+    expect(applicationDeclarationSchema.parse({ ...ok, name: "Other field" })).toEqual({
+      applicantRole: "Team leader",
+      declarationVersion: APPLICATION_DECLARATION.version,
+    });
+  });
+
+  it("requires a role", () => {
+    expect(errors({ ...ok, applicantRole: "   " })?.applicantRole).toEqual(["Enter your role in the organization."]);
+    expect(errors({ ...ok, applicantRole: undefined })?.applicantRole).toBeDefined();
+    expect(errors({ ...ok, applicantRole: "x".repeat(201) })?.applicantRole).toBeDefined();
+  });
+
+  it("refuses each unticked box under its own field", () => {
+    APPLICATION_DECLARATION.statements.forEach((_, i) => {
+      const { [declarationField(i)]: _gone, ...rest } = ok;
+      expect(errors(rest)?.[declarationField(i)]).toEqual(["Tick this box to apply."]);
+      expect(errors({ ...ok, [declarationField(i)]: "true" })?.[declarationField(i)]).toBeDefined();
+    });
+  });
+
+  it("reports an empty role and an unticked box together", () => {
+    const e = errors({ declarationVersion: String(APPLICATION_DECLARATION.version) });
+    expect(e?.applicantRole).toBeDefined();
+    expect(e?.[declarationField(0)]).toEqual(["Tick this box to apply."]);
+  });
+
+  it("refuses a declaration from a page showing another version", () => {
+    for (const declarationVersion of [String(APPLICATION_DECLARATION.version + 1), "0", "", undefined]) {
+      expect(errors({ ...ok, declarationVersion })?.[declarationField(0)]).toEqual([DECLARATION_STALE]);
+    }
+  });
+
+  it("records the notice and each statement as ticked", () => {
+    const text = declarationText(APPLICATION_DECLARATION);
+    expect(text.startsWith(APPLICATION_DECLARATION.notice)).toBe(true);
+    for (const s of APPLICATION_DECLARATION.statements) expect(text).toContain(`[x] ${s}`);
   });
 });

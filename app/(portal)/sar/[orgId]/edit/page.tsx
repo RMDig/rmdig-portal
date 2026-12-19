@@ -8,6 +8,7 @@ import { redirectToSignIn } from "@/lib/auth/sign-in-redirect";
 import { canManageOrg } from "@/lib/auth/org-roles";
 import { db } from "@/lib/db";
 import { sarOrgs } from "@/lib/db/schema";
+import { lastApplicantRole } from "@/lib/sar/declarations";
 import { getRegionAsGeoJson } from "@/lib/sar/geo";
 
 import { EditOrgForm } from "./EditOrgForm";
@@ -41,7 +42,7 @@ export default async function EditOrgPage({ params }: { params: Promise<{ orgId:
     );
   }
 
-  const region = await getRegionAsGeoJson(orgId);
+  const [region, applicantRole] = await Promise.all([getRegionAsGeoJson(orgId), lastApplicantRole(orgId, userId)]);
   return (
     <div className="space-y-6">
       <div>
@@ -59,6 +60,7 @@ export default async function EditOrgPage({ params }: { params: Promise<{ orgId:
         // Whether one is on file, never its URL: documents open only through
         // the staff route.
         hasAuthorityDoc={org.authorityDocUrl !== null}
+        applicantRole={applicantRole ?? ""}
         initial={{
           orgType: org.orgType,
           name: org.name,

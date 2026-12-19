@@ -72,6 +72,7 @@ vi.mock("@/lib/logger", () => ({
 import { auth } from "@/lib/auth";
 import { uploadProofDoc } from "@/lib/blob/upload";
 import { sendSarOrgPendingReviewEmail, sendSarOrgSubmittedEmail } from "@/lib/email/send";
+import { APPLICATION_DECLARATION, declarationField, declarationText } from "@/lib/sar/application-declaration";
 import { setRegionGeom } from "@/lib/sar/geo";
 
 import { createSarOrgAction } from "@/app/(portal)/sar/new/actions";
@@ -99,7 +100,9 @@ function validFormData(): FormData {
       ],
     }),
   );
-  fd.set("tosAccepted", "on");
+  fd.set("applicantRole", "Team leader");
+  fd.set("declarationVersion", String(APPLICATION_DECLARATION.version));
+  APPLICATION_DECLARATION.statements.forEach((_, i) => fd.set(declarationField(i), "on"));
   fd.set("proofDoc", new File([new Uint8Array([1, 2, 3])], "proof.pdf", { type: "application/pdf" }));
   // A county SAR team's proof of authority is required (AvServ plan 81 D3).
   fd.set("authorityDoc", new File([new Uint8Array([4, 5])], "resolution.pdf", { type: "application/pdf" }));
@@ -208,6 +211,43 @@ describe("createSarOrgAction", () => {
       "admin@rmdig.ai",
       expect.objectContaining({ orgName: "San Juan County SAR" }),
     );
+  });
+
+  it("records the applicant's role and the declaration as shown, with the org", async () => {
+    const fd = validFormData();
+    fd.set("applicantRole", "  Board president ");
+    expect(await createSarOrgAction(null, fd)).toEqual({ ok: true, orgId: "org-1" });
+    // org, membership, status log, declaration: one transaction.
+    expect(h.inserted[3]).toEqual({
+      orgId: "org-1",
+      userId: "user-1",
+      occasion: "submitted",
+      applicantRole: "Board president",
+      declarationVersion: APPLICATION_DECLARATION.version,
+      declarationText: declarationText(APPLICATION_DECLARATION),
+    });
+  });
+
+  it("refuses an application without a role or a ticked box, with every error at once, before any upload", async () => {
+    const fd = validFormData();
+    fd.delete("applicantRole");
+    fd.delete(declarationField(0));
+    fd.set("name", "");
+    const res = await createSarOrgAction(null, fd);
+    expect(res).toMatchObject({
+      ok: false,
+      fieldErrors: { name: expect.any(Array), applicantRole: expect.any(Array), [declarationField(0)]: ["Tick this box to apply."] },
+    });
+    expect(uploadProofDoc).not.toHaveBeenCalled();
+    expect(h.inserted).toEqual([]);
+  });
+
+  it("refuses a declaration from a page showing another version", async () => {
+    const fd = validFormData();
+    fd.set("declarationVersion", String(APPLICATION_DECLARATION.version + 1));
+    const res = await createSarOrgAction(null, fd);
+    expect(res).toMatchObject({ ok: false, fieldErrors: { [declarationField(0)]: [expect.stringMatching(/changed since you opened/)] } });
+    expect(h.inserted).toEqual([]);
   });
 
   it("still succeeds when a notification email fails", async () => {

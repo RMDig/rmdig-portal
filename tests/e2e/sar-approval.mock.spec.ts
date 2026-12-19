@@ -33,6 +33,10 @@ const orgStatusByName = async (name: string) => (await orgByName(name))?.status 
 
 test.describe("SAR org approval (mock)", () => {
   test("staff send the test alert from the queue, the team sees it, and Approve waits for it to pass", async ({ page }) => {
+    // A long flow: two personas, each signing in, and a test alert round trip.
+    // It took 28–31 s of the default 30 s on CI runners (2026-12-19), so it
+    // gets a budget that fits it; the assertions' own timeouts are unchanged.
+    test.slow();
     const orgName = `E2E Approve ${Date.now()}`;
 
     // Arrange: a member submits an application (reuse the create flow as setup).
@@ -53,7 +57,8 @@ test.describe("SAR org approval (mock)", () => {
       mimeType: "application/pdf",
       buffer: Buffer.from("%PDF-1.4 e2e authority"),
     });
-    await page.locator('input[name="tosAccepted"]').check();
+    await page.getByLabel("Your role in the organization").fill("Team leader");
+    await page.locator('input[name="declaration1"]').check();
     await page.getByRole("button", { name: /submit application/i }).click();
     await page.waitForURL("**/sar/pending");
     await expect.poll(() => orgStatusByName(orgName)).toBe("pending");
@@ -66,6 +71,9 @@ test.describe("SAR org approval (mock)", () => {
     const row = page.locator("li").filter({ hasText: orgName });
     await expect(row).toBeVisible();
     await expect(row.getByText("Activation checklist (beta, single review)")).toBeVisible();
+    // The applicant's role and declaration, as recorded (AvServ plan 81).
+    await expect(row.getByText("Team leader")).toBeVisible();
+    await expect(row.getByText(/^Submitted by .+, wording version 1\./)).toBeVisible();
     await row.getByLabel("Number you called (the team's publicly listed one)").fill("+1 970 555 0100");
     await row.getByLabel("Who you spoke to").fill("Jane Doe");
     await row.getByLabel("The published terms carry counsel's floor clauses").check();
