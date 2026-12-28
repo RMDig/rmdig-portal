@@ -22,7 +22,7 @@ export default function PrivacyPolicyPage() {
   return (
     <article className="mx-auto max-w-3xl px-4 py-12">
       <h1 className="text-3xl font-semibold tracking-tight">Privacy Policy</h1>
-      <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">Last updated: November 16, 2026</p>
+      <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">Last updated: December 27, 2026</p>
 
       <div className="mt-8">
         <DraftBanner />
@@ -314,6 +314,33 @@ export default function PrivacyPolicyPage() {
             No mobile information will be shared with third parties or affiliates for
             marketing or promotional purposes. Phone numbers and message-consent
             information are used only to deliver the safety messages described above.
+          </p>
+        </section>
+
+        <section id="operator-check">
+          <h2>The operator check (owner and successors)</h2>
+          <p className="mt-3">
+            Separately from the safety alerts above, we run an internal program, the AvAI
+            operator check. It texts and emails the company&apos;s owner to confirm they
+            are OK, and, only if the owner stops responding for several days, the people
+            the owner has named as successors, so that someone can keep the service
+            running or wind it down responsibly. It never contacts app users, their
+            emergency contacts or the public, and it is sent from its own toll-free
+            number. Program details and the consent form are published at{" "}
+            <Link href="/sms/operator-check" className="font-medium underline">
+              rmdig.ai/sms/operator-check
+            </Link>
+            .
+          </p>
+          <p className="mt-3">
+            For each successor we hold the name, mobile number and email address they
+            give on a signed written consent form, and a record of the messages sent and
+            the replies received. We use them only to run the operator check. They are
+            delivered through Twilio and Postmark, which process them on our behalf. No
+            mobile information will be shared with third parties or affiliates for
+            marketing or promotional purposes. A successor can reply{" "}
+            <span className="font-medium text-neutral-900 dark:text-neutral-50">STOP</span>{" "}
+            to end text messages, or ask the owner or write to ops@rmdig.ai to be removed.
           </p>
         </section>
 
